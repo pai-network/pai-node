@@ -41,6 +41,10 @@ Future<void> pause([int ms = 500]) => Future<void>.delayed(Duration(milliseconds
 void main() {
   final node = findNode();
   final ready = node != null && File(cliJs).existsSync() && File(relayJs).existsSync();
+  // CI sets PAI_REQUIRE_INTEROP=1, so a missing build fails there and does not pass as a skip.
+  if (!ready && Platform.environment['PAI_REQUIRE_INTEROP'] == '1') {
+    throw StateError('PAI_REQUIRE_INTEROP=1, but Node.js or the built node is missing (npm run build in the repository root)');
+  }
 
   late Directory dir;
   late String home;
@@ -120,6 +124,10 @@ void main() {
     await cliUntil(['device', 'requests'], (text) => text.contains(inviteId), 'the node never saw the pairing request');
     await cli(['device', 'approve', inviteId, '--yes']);
     final events = await until(device, 'paired');
+    // The node sends the first snapshot on a later pass of its worker; it arrives with a `grants` event.
+    while (!events.any((e) => e['type'] == 'grants')) {
+      events.addAll(await until(device, 'grants'));
+    }
     return (events.firstWhere((e) => e['type'] == 'paired'), events);
   }
 

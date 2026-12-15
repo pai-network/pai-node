@@ -30,7 +30,13 @@ def free_port() -> int:
         return s.getsockname()[1]
 
 
-@unittest.skipUnless(NODE and CLI.exists() and RELAY.exists(), "needs Node.js and the built node (npm run build)")
+READY = bool(NODE and CLI.exists() and RELAY.exists())
+# CI sets PAI_REQUIRE_INTEROP=1, so a missing build fails there and does not pass as a skip.
+if not READY and os.environ.get("PAI_REQUIRE_INTEROP") == "1":
+    raise RuntimeError("PAI_REQUIRE_INTEROP=1, but Node.js or the built node is missing (npm run build)")
+
+
+@unittest.skipUnless(READY, "needs Node.js and the built node (npm run build)")
 class Interop(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -117,6 +123,9 @@ class Interop(unittest.TestCase):
             time.sleep(0.5)
         self.cli("device", "approve", invite_id, "--yes")
         events = self.until(device, "paired")
+        # The node sends the first snapshot on a later pass of its worker; it arrives with a `grants` event.
+        while not any(e["type"] == "grants" for e in events):
+            events.extend(self.until(device, "grants"))
         return next(e for e in events if e["type"] == "paired"), events
 
     def add_memory(self, category, content, home=None):
