@@ -1,0 +1,106 @@
+# Runs the tests of the node and of the three device SDKs on every push and
+# pull request.
+#
+# Not covered here: the desktop app (`desktop/`). Its tests need a display, and
+# packaging, signing and notarization need a Mac and a signing identity.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # A newer push replaces the run of a pull request; every commit on main keeps its own result.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  node:
+    name: Node and TypeScript SDK
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Type check
+        run: npm run typecheck
+      - name: Tests
+        run: npm test
+      # The build also verifies the vendored protocol files against
+      # protocol/SOURCE.json.
+      - name: Build
+        run: npm run build
+      - name: Device demo (node, relay and simulated devices end to end)
+        run: npm run demo:devices
+
+  python:
+    name: Python SDK (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.11', '3.14']
+    steps:
+      - uses: actions/checkout@v7
+      # The interoperability tests run this SDK against the built node.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install the SDK
+        run: python -m pip install -e sdk/python
+      - name: Tests
+        working-directory: sdk/python
+        env:
+          PAI_REQUIRE_INTEROP: '1'
+        run: python -m unittest discover -s tests -t . -v
+
+  dart:
+    name: Dart SDK (Dart ${{ matrix.dart }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest release the SDK supports, and the newest.
+        dart: ['3.13', stable]
+    steps:
+      - uses: actions/checkout@v7
+      # The interoperability tests run this SDK against the built node.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: ${{ matrix.dart }}
+      - name: Dependencies
+        working-directory: sdk/dart
+        run: dart pub get
+      # Hints are fatal only on the pinned release, so a new stable release
+      # with new lints cannot turn main red on its own.
+      - name: Analyze
+        working-directory: sdk/dart
+        run: dart analyze ${{ matrix.dart != 'stable' && '--fatal-infos' || '' }}
+      - name: Tests
+        working-directory: sdk/dart
+        env:
+          PAI_REQUIRE_INTEROP: '1'
+        run: dart test

@@ -1,5 +1,7 @@
 # pai-node
 
+[![CI](https://github.com/pai-network/pai-node/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/pai-network/pai-node/actions/workflows/ci.yml)
+
 A reference **PAI home node**: an MCP server that holds one person's memory on their own machine and lets the AI clients they choose read it and propose to it, under the grants they give.
 
 It implements most of the **Core node** profile of [PAI Protocol 0.1](https://github.com/pai-network/pai-protocol) (draft; this version follows protocol commit `4a2acec`): local MCP for AI apps on the same computer, and pairing and the encrypted inbox for AI hardware and maker clouds. The repository also holds a reference **relay** and **device SDKs** in TypeScript, Python and Dart, with a simulated device. It is a first version: see [What is not implemented](#what-is-not-implemented).
@@ -378,6 +380,8 @@ npm run typecheck
 ```
 
 The tests need no build: Node runs the TypeScript sources directly.
+
+Every push and pull request runs these on GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)), on Linux: the type check, the node's tests, the build, the device demo, and the Python SDK tests (Python 3.11 and 3.14) and the Dart SDK analysis and tests (Dart 3.13 and the current stable release) against the built node. The desktop app is not part of it: its tests need a display, and packaging and signing need a Mac.
 
 | Test file | Covers |
 |---|---|
