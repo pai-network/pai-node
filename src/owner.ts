@@ -714,6 +714,21 @@ export class Owner {
     return { pending: of('pending'), quarantined: of('quarantined') };
   }
 
+  /** Every import that still has statements waiting, newest first: what the import screen offers to continue. */
+  importsWaiting(): { batch: string; source_name: string; pending: number; quarantined: number; created_at: string }[] {
+    const byBatch = new Map<string, { batch: string; source_name: string; pending: number; quarantined: number; created_at: string }>();
+    for (const status of ['pending', 'quarantined'] as const) {
+      for (const { memory: m } of this.store.listByStatus(status)) {
+        if (m.source.kind !== 'import') continue;
+        const entry = byBatch.get(m.source.id) ?? { batch: m.source.id, source_name: m.source.name, pending: 0, quarantined: 0, created_at: m.created_at };
+        entry[status] += 1;
+        if (m.created_at < entry.created_at) entry.created_at = m.created_at;
+        byBatch.set(m.source.id, entry);
+      }
+    }
+    return [...byBatch.values()].sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0));
+  }
+
   /** Files a pending proposal under another category without accepting it (spec 10.4 step 4: the owner can edit categories). */
   refilePending(id: string, category: string): Memory {
     const memory = this.store.tx(() => {

@@ -31,12 +31,14 @@ import qrcode from 'qrcode-generator';
 import { defaultKeyStore, type KeyStoreKind, NodeLockedError } from './keystore.ts';
 import type { Action, Memory } from './model.ts';
 import type { ProposalInput } from './node.ts';
+import { IMPORT_LIMITS } from './assistant-import.ts';
 import { GRANT_NOTICE, type GrantInput, MOVED_NOTICE, OwnerError, PRESETS, RECOVERY_NOTICE } from './owner.ts';
 import { protocolSource, taxonomyFile } from './protocol.ts';
 import { type AutoAccept, type Sensitivity } from './taxonomy.ts';
 
 export const DEFAULT_UI_PORT = 4724;
-const MAX_BODY_BYTES = 256 * 1024;
+/** Large enough for the longest text an assistant import takes (IMPORT_LIMITS.textChars), in any script, as JSON. */
+const MAX_BODY_BYTES = 1024 * 1024;
 /** How often the node looks for due backups and for a node that replaced it (spec 10.3). */
 const HOUSEKEEPING_MS = 60 * 1000;
 
@@ -481,8 +483,33 @@ export async function startUi(opts: UiOptions): Promise<RunningUi> {
     'POST /api/queue/reject': (body) => { ready().owner.reject(str(body, 'id')); return {}; },
     'POST /api/queue/release': (body) => ({ memory: ready().owner.release(str(body, 'id')) }),
     'POST /api/queue/discard': (body) => { ready().owner.discard(str(body, 'id')); return {}; },
+    'POST /api/queue/refile': (body) => ({ memory: ready().owner.refilePending(str(body, 'id'), str(body, 'category', 256)) }),
     'POST /api/queue/forget-approve': (body) => ({ forgotten: ready().owner.approveForget(str(body, 'id')) }),
     'POST /api/queue/forget-reject': (body) => { ready().owner.rejectForget(str(body, 'id')); return {}; },
+
+    // ---- import from an AI assistant (spec 10.4) ----
+    'POST /api/import/assistant': (body) => {
+      const r = ready().owner.importFromAssistant(str(body, 'text', IMPORT_LIMITS.textChars), str(body, 'label', 256));
+      // The waiting statements are read from the queue by the batch; only what was not stored is listed here.
+      return {
+        batch: r.batch,
+        source_name: r.source_name,
+        counts: r.counts,
+        skipped: r.skipped,
+        refused: r.items.filter((i) => i.error !== undefined).map((i) => ({ content: i.content, error: i.error })),
+      };
+    },
+    'GET /api/import/assistant': (_body, query) => {
+      const n = ready();
+      const waiting = n.owner.importWaiting(query.get('batch') ?? '');
+      return {
+        source_name: [...waiting.pending, ...waiting.quarantined][0]?.memory.source.name ?? null,
+        pending: waiting.pending.map((r) => ({ memory: r.memory, reasons: r.internal.reasons ?? [], would_replace: n.owner.wouldReplace(r) ?? null })),
+        quarantined: waiting.quarantined.map((r) => ({ memory: r.memory, reasons: r.internal.reasons ?? [] })),
+      };
+    },
+    'GET /api/imports': () => ({ imports: ready().owner.importsWaiting() }),
+    'POST /api/import/assistant/accept': (body) => ready().owner.approveImport(str(body, 'batch', 64)),
 
     'GET /api/memories': (_body, query) => {
       const { owner } = ready();

@@ -226,7 +226,7 @@ let meta = null;
 let lastCounts = '';
 let pollTimer;
 
-const ROUTES = ['overview', 'review', 'memories', 'agents', 'devices', 'activity', 'backups'];
+const ROUTES = ['overview', 'review', 'memories', 'import', 'agents', 'devices', 'activity', 'backups'];
 function route() {
   const name = location.hash.replace(/^#\/?/, '');
   return ROUTES.includes(name) ? name : 'overview';
@@ -1323,6 +1323,188 @@ async function devicesView(page) {
   return true;
 }
 
-const VIEWS = { overview: overviewView, review: reviewView, memories: memoriesView, agents: agentsView, devices: devicesView, activity: activityView, backups: backupsView };
+
+// ---- import from another assistant (spec 10.4) ---------------------------------------------
+
+/**
+ * The request the owner copies into the other assistant. It is this node's own wording, and
+ * stays in English whatever the interface language: assistants follow it in any language,
+ * and it asks for each fact in the language it is stored in.
+ */
+const IMPORT_PROMPT = [
+  'List everything you have saved or remember about me: your saved memories, your memory summary and my custom instructions.',
+  'Write one fact per line, as a plain list inside a single code block.',
+  'Start each line with the date the fact was saved as [YYYY-MM-DD], or [unknown], then " - ", then the fact.',
+  'Write each fact as one full sentence about "the user", in the language it is stored in.',
+  'Do not summarise, merge, leave out or add anything, and write nothing before or after the code block.',
+].join('\n');
+const IMPORT_SOURCES = ['ChatGPT', 'Claude', 'Gemini'];
+/** The longest text the node takes in one import (IMPORT_LIMITS.textChars in the node). */
+const IMPORT_TEXT_CHARS = 200000;
+
+/** The import being checked, kept while the owner moves between pages. */
+let importBatch = null;
+let importSummary = null;
+
+async function importCheck(page, batch) {
+  const data = await get(`/api/import/assistant?batch=${encodeURIComponent(batch)}`);
+  const again = async () => { await renderView(); await poll(); };
+  const act = (path, body) => async () => { await attempt(() => post(path, body)); await again(); };
+  const startOver = () => { importBatch = null; importSummary = null; renderView(); };
+  add(page, h('header', { class: 'page-head with-action' }, h('h1', {}, t('import.step3')), button(t('import.new'), startOver)));
+  if (importSummary && importSummary.batch === batch) {
+    const s = importSummary;
+    add(page, h('p', { class: 'note' }, t('import.result', { n: s.counts.statements, pending: s.counts.pending, quarantined: s.counts.quarantined, known: s.counts.already_known, refused: s.counts.refused })));
+    if (s.skipped.duplicate + s.skipped.too_long + s.skipped.over_limit > 0) {
+      add(page, h('p', { class: 'note' }, t('import.skipped', { duplicate: s.skipped.duplicate, long: s.skipped.too_long, over: s.skipped.over_limit })));
+    }
+    if (s.refused.length > 0) {
+      add(page, h('details', { class: 'advanced' }, h('summary', {}, `${t('import.refused')} (${s.refused.length})`),
+        h('div', { class: 'stack' }, s.refused.map((r) => h('p', { class: 'why' }, h('strong', {}, r.content), ` — ${r.error}`)))));
+    }
+  }
+  if (data.pending.length + data.quarantined.length === 0) {
+    add(page, empty(t('import.done.title'), t('import.done.text'), button(t('import.done.memories'), () => go('memories'), 'primary')));
+    return true;
+  }
+  if (data.pending.length > 0) {
+    add(page, h('section', {},
+      h('p', { class: 'note' }, t('import.review.lead', { source: data.source_name })),
+      h('div', { class: 'row' }, button(t('import.accept.all', { n: data.pending.length }), async () => {
+        const yes = await ask({ title: t('import.accept.all.title', { n: data.pending.length }), text: t('import.accept.all.text'), confirm: t('import.accept.all', { n: data.pending.length }) });
+        if (!yes) return;
+        const done = await attempt(() => post('/api/import/assistant/accept', { batch }));
+        if (done) toast(done.failed.length > 0 ? t('import.accept.failed', { n: done.failed.length }) : t('import.accepted', { n: done.accepted.length }), done.failed.length > 0 ? 'bad' : 'ok');
+        await again();
+      }, 'primary')),
+      h('datalist', { id: 'import-category-list' }, categoryOptions().map((c) => h('option', { value: c }))),
+      data.pending.map((item) => {
+        const category = h('input', { type: 'text', list: 'import-category-list', spellcheck: false, value: item.memory.category, 'aria-label': t('import.category') });
+        const save = button(t('import.category.save'), async () => {
+          const wanted = category.value.trim();
+          const done = await attempt(() => post('/api/queue/refile', { id: item.memory.id, category: wanted }));
+          if (done) toast(t('import.category.saved', { category: done.memory.category }));
+          await again();
+        }, 'small');
+        save.disabled = true;
+        category.addEventListener('input', () => { save.disabled = category.value.trim() === item.memory.category || category.value.trim() === ''; });
+        return h('article', { class: 'card' },
+          memoryBlock(item.memory),
+          item.would_replace && h('p', { class: 'why warn-text' }, t('review.replaces', {
+            content: item.would_replace.content,
+            source: t('common.from', { name: item.would_replace.source.name }),
+            confirmed: item.would_replace.confirmed ? t('review.replaces.confirmed') : '',
+          })),
+          h('div', { class: 'row end' }, field(t('import.category'), category), save),
+          h('div', { class: 'row' },
+            // Accepting uses the category in the field, so an edit that was not saved first is not lost.
+            button(t('import.accept'), async () => {
+              const wanted = category.value.trim();
+              await attempt(() => post('/api/queue/approve', { id: item.memory.id, ...(wanted && wanted !== item.memory.category && { category: wanted }) }));
+              await again();
+            }, 'primary'),
+            button(t('import.remove'), act('/api/queue/reject', { id: item.memory.id }), 'danger'),
+          ),
+        );
+      }),
+    ));
+  }
+  if (data.quarantined.length > 0) {
+    add(page, h('section', {},
+      h('h2', {}, t('import.quarantine')),
+      h('p', { class: 'note' }, t('import.quarantine.lead')),
+      data.quarantined.map((item) => h('article', { class: 'card risky' },
+        memoryBlock(item.memory),
+        h('p', { class: 'why' }, h('strong', {}, `${t('review.why')}: `), reasonsText(item.reasons)),
+        h('div', { class: 'row' },
+          button(t('review.discard'), act('/api/queue/discard', { id: item.memory.id }), 'primary'),
+          button(t('review.release'), async () => {
+            const yes = await ask({ title: t('review.release.confirm.title'), text: t('review.release.confirm.text', { reasons: reasonsText(item.reasons) }), confirm: t('review.release'), danger: true });
+            if (yes) await act('/api/queue/release', { id: item.memory.id })();
+          }),
+        ),
+      )),
+    ));
+  }
+  return true;
+}
+
+async function importView(page) {
+  if (importBatch) return importCheck(page, importBatch);
+  const { imports } = await get('/api/imports');
+  add(page, h('header', { class: 'page-head' }, h('h1', {}, t('import.title')), h('p', { class: 'note' }, t('import.lead'))));
+
+  if (imports.length > 0) {
+    add(page, h('section', {},
+      h('h2', {}, t('import.waiting')),
+      imports.map((i) => h('article', { class: 'card' },
+        h('div', { class: 'row' },
+          h('span', {}, t('import.waiting.row', { source: i.source_name, pending: i.pending, quarantined: i.quarantined })),
+          h('span', { class: 'foot' }, when(i.created_at)),
+          button(t('import.open'), () => { importBatch = i.batch; importSummary = null; renderView(); }, 'small'),
+        ),
+      )),
+    ));
+  }
+
+  const label = h('input', { type: 'text', value: IMPORT_SOURCES[0] });
+  const tip = h('p', { class: 'note' }, t('import.tip.chatgpt'));
+  const labelHint = h('span', { class: 'field-hint' });
+  const showHint = () => { labelHint.textContent = t('import.label.hint', { label: label.value.trim() || '…' }); };
+  label.addEventListener('input', showHint);
+  showHint();
+  const from = h('select', { 'aria-label': t('import.from') },
+    IMPORT_SOURCES.map((name) => h('option', { value: name }, name)),
+    h('option', { value: '' }, t('import.other')));
+  from.addEventListener('change', () => {
+    label.value = from.value;
+    tip.textContent = t(`import.tip.${from.value ? from.value.toLowerCase() : 'other'}`);
+    showHint();
+    if (!from.value) label.focus();
+  });
+  const prompt = h('textarea', { rows: 6, class: 'mono', readonly: true, spellcheck: false, 'aria-label': t('import.step1') });
+  prompt.value = IMPORT_PROMPT;
+  add(page, h('section', { class: 'card' },
+    h('h2', {}, t('import.step1')),
+    h('p', { class: 'note' }, t('import.step1.lead')),
+    field(t('import.from'), from),
+    prompt,
+    h('div', { class: 'row' }, copyButton(IMPORT_PROMPT)),
+    tip,
+  ));
+
+  const text = h('textarea', { rows: 12, spellcheck: false });
+  const file = h('input', { type: 'file', accept: '.txt,.md,.json,text/plain,application/json', 'aria-label': t('import.file') });
+  file.addEventListener('change', async () => {
+    const chosen = file.files[0];
+    if (!chosen) return;
+    // Read here, in the page: the file never goes anywhere but to the node on this computer.
+    if (chosen.size > 4 * IMPORT_TEXT_CHARS) return toast(t('import.file.big'), 'bad');
+    text.value = await chosen.text();
+  });
+  const read = button(t('import.go'), async () => {
+    read.disabled = true;
+    try {
+      const result = await attempt(() => post('/api/import/assistant', { text: text.value, label: label.value }));
+      if (!result) return;
+      importBatch = result.batch;
+      importSummary = result;
+      await renderView();
+      await poll();
+    } finally {
+      read.disabled = false;
+    }
+  }, 'primary');
+  add(page, h('section', { class: 'card' },
+    h('h2', {}, t('import.step2')),
+    field(t('import.text'), text, t('import.text.hint')),
+    field(t('import.file'), file),
+    h('label', { class: 'field' }, h('span', { class: 'field-label' }, t('import.label')), label, labelHint),
+    h('div', { class: 'row' }, read),
+  ));
+  return true;
+}
+
+const VIEWS = { overview: overviewView, review: reviewView, memories: memoriesView, import: importView, agents: agentsView, devices: devicesView, activity: activityView, backups: backupsView };
 
 start();

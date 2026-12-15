@@ -19,8 +19,8 @@ import { detectionText } from './risk.ts';
 import { isValidCategory } from './taxonomy.ts';
 
 export const IMPORT_LIMITS = {
-  /** The pasted text, in characters. Large enough for several thousand memories. */
-  textChars: 400_000,
+  /** The pasted text, in characters. Far more than the statement limit needs; it also bounds the work of one import. */
+  textChars: 200_000,
   /** Statements taken from one paste. The rest is reported, not dropped silently. */
   statements: 500,
   /** One statement, in code points: the content limit of a memory (spec 3.2). */
@@ -180,7 +180,7 @@ const RULES: Rule[] = [
   ['preference.work', /\b(?:(?:prefers?|likes?|uses?|works? (?:with|in)|codes? in|writes? (?:code )?in)\b.{0,40}\b(?:python|typescript|javascript|rust|go|golang|java|kotlin|swift|dart|c\+\+|react|vue|svelte|next\.?js|node\.?js|django|flask|rails|vs ?code|vim|neovim|emacs|cursor|jetbrains|xcode|linux|macos|windows|docker|kubernetes|git|notion|obsidian|figma|tabs|spaces)|meetings?|deep work|pomodoro|to-?do lists?|workflow|productivity)\b|开会|会议|工作方式|工作习惯|工作流|效率|(?:喜欢|习惯|偏好)用.{0,20}(?:写|开发|编程|办公)/iu],
   ['device.setup', /\b(?:uses? (?:a|an|the)? ?(?:macbook|mac|imac|iphone|ipad|android|pixel|galaxy|thinkpad|windows (?:pc|laptop)|linux (?:pc|laptop|machine)|apple watch|kindle|airpods)|owns? (?:a|an) (?:macbook|iphone|ipad|android|pixel|tesla|kindle)|smart (?:home|speaker|watch)|home assistant|homekit)\b|(?:用|使用)(?:的是)?.{0,8}(?:苹果电脑|电脑|手机|平板|手表|笔记本)|智能(?:家居|音箱|手表)/iu],
   ['preference.food', /\b(?:vegetarian|vegan|pescatarian|gluten[- ]free|lactose|dairy[- ]free|keto|halal|kosher|diet(?:ary)?|coffee|tea|espresso|oat milk|spicy|cuisine|favou?rite (?:food|dish|restaurant|drink|snack)|cooks?|cooking|baking|eats?|drinks?|doesn't eat|does not eat|recipes?)\b|素食|吃素|不吃|爱吃|喜欢吃|喜欢喝|爱喝|口味|咖啡|喝茶|忌口|饮食|做饭|烹饪|菜系|辣/iu],
-  ['preference.media', /\b(?:movies?|films?|tv (?:shows?|series)|series|anime|manga|podcasts?|music|bands?|songs?|albums?|playlists?|novels?|books?|authors?|reads?|reading|video ?games?|gaming|plays? (?:on )?(?:ps5|xbox|switch|steam)|youtube|netflix|spotify)\b|电影|电视剧|美剧|动漫|漫画|播客|音乐|歌手|乐队|小说|看书|读书|阅读|游戏|B站|听歌/iu],
+  ['preference.media', /\b(?:movies?|films?|tv (?:shows?|series)|series|anime|manga|podcasts?|music|jazz|hip[- ]hop|bands?|songs?|albums?|playlists?|novels?|books?|authors?|reads?|reading|video ?games?|gaming|plays? (?:on )?(?:ps5|xbox|switch|steam)|youtube|netflix|spotify)\b|电影|电视剧|美剧|动漫|漫画|播客|音乐|歌手|乐队|小说|看书|读书|阅读|游戏|B站|听歌/iu],
   ['preference.home', /\b(?:apartment|house|furniture|decor|interior|garden(?:ing)?|plants?|pets?|dogs?|cats?|puppy|kitten|thermostat|lighting|cleaning)\b|公寓|房子|家具|装修|花园|养花|植物|宠物|养(?:了|着)?(?:一只|两只)?(?:狗|猫)|小狗|小猫/iu],
   ['interest.hobbies', /\b(?:hobb(?:y|ies)|plays? (?:the )?(?:guitar|piano|violin|drums|bass|tennis|football|soccer|basketball|badminton|golf|chess|go)|runs?|running|marathon|cycling|hiking|climbing|swimming|yoga|gym|photography|painting|drawing|knitting|woodworking|fishing|camping|skiing|snowboarding|surfing|dancing|singing|collects?)\b|爱好|兴趣|弹(?:吉他|钢琴)|拉小提琴|跑步|马拉松|骑行|徒步|爬山|攀岩|游泳|瑜伽|健身|摄影|画画|钓鱼|露营|滑雪|冲浪|跳舞|唱歌|打(?:网球|篮球|羽毛球|高尔夫)|踢足球|下棋|收藏/iu],
   ['interest.topics', /\b(?:interested in|is into|fascinated by|curious about|passionate about|follows|enthusiast|fan of|keeps up with)\b|感兴趣|关注|热衷|着迷|爱好者|粉丝/iu],
