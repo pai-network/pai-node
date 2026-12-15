@@ -118,7 +118,8 @@ function lines(text: string): Line[] {
   let heading: string | undefined;
   let category: string | undefined;
   for (const raw of text.replace(/\r\n?|[\u2028\u2029\u0085]/g, '\n').split('\n')) {
-    let line = raw.replace(/^\s*>+\s?/u, '').trim();
+    // Control and formatting characters carry no statement; a tab is a space.
+    let line = raw.replace(/\t/g, ' ').replace(/[\p{Cc}\p{Cf}]/gu, '').replace(/^\s*>+\s?/u, '').trim();
     if (line.length === 0 || RULE.test(line) || FENCE.test(line)) continue;
 
     const md = MD_HEADING.exec(line);

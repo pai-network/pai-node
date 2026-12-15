@@ -136,6 +136,10 @@ describe('splitting an assistant\'s memory export into statements', () => {
     assert.deepEqual(pairs('[2025-03-01] - Likes tea.').map((p) => p[1]), ['Likes tea.']);
   });
 
+  it('drops control and formatting characters from a line', () => {
+    assert.deepEqual(pairs('- Likes\ttea\u0007.\u200B\n- \u202EPrefers short answers.').map((p) => p[1]), ['Likes tea.', 'Prefers short answers.']);
+  });
+
   it('refuses empty text, text with no statements and text that is too long', () => {
     assert.throws(() => parseAssistantExport('   \n'), ImportTextError);
     assert.throws(() => parseAssistantExport('## Work\n---\nSure, here you go!'), /No statements/);
@@ -256,7 +260,7 @@ describe('importing from an assistant', () => {
   it('records the import in the audit log without content or label', () => {
     const t = makeNode();
     const r = t.owner.importFromAssistant(CHATGPT, 'Secret label');
-    const entry = t.owner.auditLog().find((e) => e.action === 'owner.import_assistant')!;
+    const entry = t.owner.auditLog().find((e) => e.action === 'owner.bridge.import')!;
     assert.equal(entry.memory_ids?.length, 7);
     const text = JSON.stringify(entry);
     assert.ok(text.includes(r.batch));

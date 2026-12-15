@@ -702,7 +702,7 @@ export class Owner {
       refused: items.filter((i) => i.error !== undefined).length,
     };
     // The audit log holds no content (spec 6.7), and the label is the owner's own text: only the batch and the counts.
-    this.node.audit(OWNER, 'owner.import_assistant', items.flatMap((i) => (i.result && (i.result.status === 'pending' || i.result.status === 'quarantined') ? [i.result.id] : [])), 'ok', {
+    this.node.audit(OWNER, 'owner.bridge.import', items.flatMap((i) => (i.result && (i.result.status === 'pending' || i.result.status === 'quarantined') ? [i.result.id] : [])), 'ok', {
       batch, ...counts, skipped: parsed.skipped.duplicate + parsed.skipped.too_long + parsed.skipped.over_limit,
     });
     return { batch, source_name: name, items, counts, skipped: parsed.skipped };

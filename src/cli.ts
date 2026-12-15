@@ -55,6 +55,7 @@ Agents and grants
 Queues
   queue list                                    Proposals waiting for you, the quarantine, and forget requests
   queue approve <mem-id> [--category CATEGORY]  Accept a pending proposal (optionally under another category)
+  queue refile <mem-id> --category CATEGORY     File a pending proposal under another category, without accepting it
   queue reject <mem-id>                         Delete a pending proposal
   queue release <mem-id>                        Accept a quarantined item
   queue discard <mem-id>                        Delete a quarantined item
@@ -74,6 +75,10 @@ Export and import
   export --out DIR [--history] [--passphrase-env VAR] [--yes]
   import <file> [--trusted] [--passphrase-env VAR]
   bridge export [--categories FILTER,...] [--out FILE] [--yes]
+  bridge import <file|-> --name LABEL           Import what another assistant remembers about you: a text file
+                                                (or - for standard input) with one statement per line. Every
+                                                statement waits in the queue under a suggested category
+  bridge accept <imp-id>                        Accept everything still pending from one such import
 
 Recovery key and backups
   backup set-folder <dir>                       Pick the folder for encrypted backups (one a day, and within
@@ -858,6 +863,11 @@ async function main(): Promise<void> {
         if (approved.supersedes) out(`    It replaced ${approved.supersedes}, which is now in the history.`);
         break;
       }
+      case 'queue refile': {
+        const refiled = owner.refilePending(need(rest[0], 'the memory id'), need(flags.category, '--category'));
+        out(`Filed under ${refiled.category}; it still waits for you:\n${describeMemory(refiled)}`);
+        break;
+      }
       case 'queue reject':
         owner.reject(need(rest[0], 'the memory id'));
         out('Rejected and deleted.');
@@ -979,6 +989,46 @@ async function main(): Promise<void> {
         } else {
           out(r.text);
         }
+        break;
+      }
+
+      case 'bridge import': {
+        const from = need(rest[0], 'the text file, or - for standard input');
+        const label = need(flags.name, '--name (a label for the import, for example the assistant\'s name)');
+        let text: string;
+        if (from === '-') {
+          text = readFileSync(0, 'utf8');
+        } else {
+          const path = resolve(from);
+          if (!existsSync(path)) throw new UsageError(`No such file: ${path}`);
+          text = readFileSync(path, 'utf8');
+        }
+        const r = owner.importFromAssistant(text, label);
+        if (flags.json) {
+          out(JSON.stringify(r, null, 2));
+          break;
+        }
+        out(`Import ${r.batch} (${r.source_name}): ${r.counts.statements} statements — ${r.counts.pending} waiting for you, ${r.counts.quarantined} quarantined, ${r.counts.already_known} already in your memory, ${r.counts.refused} refused.`);
+        // The statements are another program's text: shown without characters that could redraw the terminal.
+        for (const i of r.items) {
+          const state = i.error !== undefined ? `refused: ${i.error}` : i.result!.status === 'pending' || i.result!.status === 'quarantined' ? `${i.result!.status}  ${i.result!.id}` : 'already in your memory';
+          out(`  ${i.category.padEnd(26)}  ${state}\n      "${cleanText(i.content, 500)}"`);
+        }
+        const left = r.skipped.duplicate + r.skipped.too_long + r.skipped.over_limit;
+        if (left > 0) out(`Left out: ${r.skipped.duplicate} repeated in the text, ${r.skipped.too_long} longer than one memory may be, ${r.skipped.over_limit} beyond the limit of one import (import the rest separately).`);
+        out('Nothing was accepted. Change a category with "pai-node queue refile", accept one with "pai-node queue approve",');
+        out(`or accept everything pending from this import with "pai-node bridge accept ${r.batch}". What you do not accept is deleted after 30 days.`);
+        if (r.counts.quarantined > 0) out('Quarantined statements are never accepted in bulk: see "pai-node queue list", then "queue release" or "queue discard".');
+        break;
+      }
+      case 'bridge accept': {
+        const batch = need(rest[0], 'the import id');
+        const waiting = owner.importWaiting(batch);
+        if (waiting.pending.length === 0 && waiting.quarantined.length === 0) throw new UsageError(`Nothing is waiting from an import "${batch}".`);
+        const r = owner.approveImport(batch);
+        out(`Accepted ${r.accepted.length} statements. They are marked as confirmed by you.`);
+        for (const f of r.failed) out(`  not accepted ${f.id}: ${f.error}`);
+        if (r.quarantined > 0) out(`${r.quarantined} quarantined statements were left alone: see "pai-node queue list".`);
         break;
       }
 
