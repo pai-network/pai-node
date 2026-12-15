@@ -8,6 +8,7 @@ import { type BackupCredential, credentialForExisting, issueCertificate, type Li
 import { b64u, blake2b, fromB64u, passphraseKey, PWHASH_MEMLIMIT, PWHASH_OPSLIMIT, randomBytes, sodium, utf8 } from './crypto.ts';
 import { formatRecoveryKey, type Identity, type LegacyIdentitySecrets, openLegacySecrets, openRecoveryKey, withRecoveryKey } from './identity.ts';
 import { assistantSourceName, ImportTextError, type ImportStatement, type ParsedImport, parseAssistantExport } from './assistant-import.ts';
+import { classify } from './classifier.ts';
 import { ToolError } from './errors.ts';
 import { AGENT_ID_RE, MEMORY_ID_RE, newId } from './ids.ts';
 import { DEVICE_ID_RE } from './wire/types.ts';
@@ -84,6 +85,8 @@ export interface SealedExportFile {
 /** One statement of an assistant import (spec 10.4) and what the validation pipeline did with it. */
 export interface AssistantImportItem {
   content: string;
+  /** The same words are already in the owner's memory, or already wait from an earlier import: nothing was added. */
+  known?: boolean;
   /** The category it was filed under: the suggestion. */
   category: string;
   basis: ImportStatement['basis'];
@@ -128,6 +131,13 @@ export function importSourceName(original: { kind: string; name: string }): stri
   if (original.kind === 'import') while (inner.startsWith('Import: ')) inner = inner.slice('Import: '.length);
   const chars = [...`Import: ${inner}`];
   return chars.length > 64 ? `${chars.slice(0, 63).join('')}…` : chars.join('');
+}
+
+/** The start of the source name of an import from an assistant (spec 10.4 step 6). An import of a PAI export is named "Import: ..." (spec 10.2). */
+const ASSISTANT_IMPORT_PREFIX = 'Imported from ';
+
+function isAssistantImport(m: Memory): boolean {
+  return m.source.kind === 'import' && m.source.name.startsWith(ASSISTANT_IMPORT_PREFIX);
 }
 
 export class Owner {
@@ -684,33 +694,53 @@ export class Owner {
     }
     const batch = newId('imp', this.node.now());
     const items: AssistantImportItem[] = [];
-    for (const s of parsed.statements) {
-      const input: ProposalInput = { category: s.category, content: s.content, ...(s.observed_at !== undefined && { observed_at: s.observed_at }) };
-      try {
-        const result = this.node.submit(input, { source: { kind: 'import', id: batch, name }, trust: { kind: 'import', trusted: false } });
-        items.push({ content: s.content, category: s.category, basis: s.basis, result });
-      } catch (err) {
-        items.push({ content: s.content, category: s.category, basis: s.basis, error: err instanceof ToolError ? err.message : 'internal: the statement could not be imported' });
+    // One transaction: the whole import and its audit entry are stored, or none of it.
+    const counts = this.store.tx(() => {
+      // What the owner already holds, in any category, and what already waits from an earlier
+      // assistant import: pasting the same list twice must not add anything twice. Read once,
+      // so the pipeline does not search the accepted memories again for every statement.
+      const wording = (text: string): string => text.normalize('NFC').trim().toLowerCase();
+      const known = new Set<string>();
+      for (const r of this.store.listByStatus('accepted')) known.add(wording(r.memory.content));
+      for (const r of this.store.listByStatus('pending', 'quarantined')) if (isAssistantImport(r.memory)) known.add(wording(r.memory.content));
+      for (const s of parsed.statements) {
+        const item = { content: s.content, category: s.category, basis: s.basis };
+        if (known.has(wording(s.content))) {
+          items.push({ ...item, known: true });
+          continue;
+        }
+        const input: ProposalInput = { category: s.category, content: s.content, ...(s.observed_at !== undefined && { observed_at: s.observed_at }) };
+        try {
+          const result = this.node.submit(input, { source: { kind: 'import', id: batch, name }, trust: { kind: 'import', trusted: false }, knownNew: true });
+          items.push({ ...item, result });
+        } catch (err) {
+          items.push({ ...item, error: err instanceof ToolError ? err.message : 'internal: the statement could not be imported' });
+        }
       }
-    }
-    const count = (status: string) => items.filter((i) => i.result?.status === status).length;
-    const counts = {
-      statements: items.length,
-      pending: count('pending'),
-      quarantined: count('quarantined'),
-      already_known: items.filter((i) => i.result !== undefined && i.result.status !== 'pending' && i.result.status !== 'quarantined').length,
-      refused: items.filter((i) => i.error !== undefined).length,
-    };
-    // The audit log holds no content (spec 6.7), and the label is the owner's own text: only the batch and the counts.
-    this.node.audit(OWNER, 'owner.bridge.import', items.flatMap((i) => (i.result && (i.result.status === 'pending' || i.result.status === 'quarantined') ? [i.result.id] : [])), 'ok', {
-      batch, ...counts, skipped: parsed.skipped.duplicate + parsed.skipped.too_long + parsed.skipped.over_limit,
+      const count = (status: string) => items.filter((i) => i.result?.status === status).length;
+      const totals = {
+        statements: items.length,
+        pending: count('pending'),
+        quarantined: count('quarantined'),
+        already_known: items.filter((i) => i.known === true).length,
+        refused: items.filter((i) => i.error !== undefined).length,
+      };
+      // The audit log holds no content (spec 6.7), and the label is the owner's own text: only the batch and the counts.
+      this.node.audit(OWNER, 'owner.bridge.import', items.flatMap((i) => (i.result ? [i.result.id] : [])), 'ok', {
+        batch, ...totals, skipped: parsed.skipped.duplicate + parsed.skipped.too_long + parsed.skipped.over_limit + parsed.skipped.filler,
+      });
+      return totals;
     });
     return { batch, source_name: name, items, counts, skipped: parsed.skipped };
   }
 
-  /** What still waits from one import: its pending and its quarantined statements, oldest first. */
+  /**
+   * What still waits from one assistant import: its pending and its quarantined statements, oldest
+   * first. An import of a PAI export (spec 10.2) is not one: its items can carry slots and conflicts,
+   * and are decided on the Review page.
+   */
   importWaiting(batch: string): { pending: MemoryRecord[]; quarantined: MemoryRecord[] } {
-    const of = (status: 'pending' | 'quarantined') => this.store.listByStatus(status).filter((r) => r.memory.source.kind === 'import' && r.memory.source.id === batch);
+    const of = (status: 'pending' | 'quarantined') => this.store.listByStatus(status).filter((r) => isAssistantImport(r.memory) && r.memory.source.id === batch);
     return { pending: of('pending'), quarantined: of('quarantined') };
   }
 
@@ -719,7 +749,7 @@ export class Owner {
     const byBatch = new Map<string, { batch: string; source_name: string; pending: number; quarantined: number; created_at: string }>();
     for (const status of ['pending', 'quarantined'] as const) {
       for (const { memory: m } of this.store.listByStatus(status)) {
-        if (m.source.kind !== 'import') continue;
+        if (!isAssistantImport(m)) continue;
         const entry = byBatch.get(m.source.id) ?? { batch: m.source.id, source_name: m.source.name, pending: 0, quarantined: 0, created_at: m.created_at };
         entry[status] += 1;
         if (m.created_at < entry.created_at) entry.created_at = m.created_at;
@@ -734,12 +764,23 @@ export class Owner {
     const memory = this.store.tx(() => {
       const rec = this.requireWaiting(id, 'pending');
       if (category !== rec.memory.category) {
+        const m = rec.memory;
+        const from = m.category;
         this.refile(rec, category);
+        // A statement of an assistant import was filed by this node's own guess. Its sensitivity is what the
+        // new category and its content call for (spec 9.5), not what the wrong guess left behind. Any other
+        // proposal keeps the higher level: its source chose the category.
+        if (isAssistantImport(m)) {
+          const cls = classify(m.content, m.value);
+          m.sensitivity = cls ? maxSensitivity(categoryFloor(category), categoryFloor(cls.suggested_category)) : categoryFloor(category);
+        }
+        // The owner has touched it: the 30 days of the queue start again (spec 9.6).
+        m.updated_at = timestamp(this.node.now());
         this.store.putMemory(rec);
+        this.node.audit(OWNER, 'owner.refile', [id], 'ok', { from, to: category });
       }
       return rec.memory;
     });
-    this.node.audit(OWNER, 'owner.refile', [id], 'ok');
     return memory;
   }
 
@@ -753,6 +794,12 @@ export class Owner {
     const accepted: string[] = [];
     const failed: { id: string; error: string }[] = [];
     for (const rec of waiting.pending) {
+      // Nothing that would replace or contradict another memory goes through in bulk.
+      const reasons = rec.internal.reasons ?? [];
+      if (reasons.includes('conflict') || reasons.includes('confirmed_memory') || rec.internal.target !== undefined) {
+        failed.push({ id: rec.memory.id, error: 'It conflicts with another memory. Decide it on its own.' });
+        continue;
+      }
       try {
         this.approve(rec.memory.id);
         accepted.push(rec.memory.id);

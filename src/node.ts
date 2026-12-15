@@ -123,6 +123,17 @@ export type Trust =
   /** An import (spec 10.2). `recorded` carries what a trusted import keeps from the file. */
   | { kind: 'import'; trusted: boolean; recorded?: { confirmed: boolean; sensitivity: Sensitivity } };
 
+export interface SubmitContext {
+  source: Source;
+  trust: Trust;
+  /**
+   * The caller has already compared the content with every accepted memory and found no repeat, so
+   * the search for one is left out. For an import of many statements: the search reads every
+   * accepted memory, once per statement.
+   */
+  knownNew?: boolean;
+}
+
 export interface ProposeResult {
   id: string;
   status: 'accepted' | 'pending' | 'quarantined' | 'superseded' | 'rejected';
@@ -717,7 +728,7 @@ export class PaiNode {
    * memory_propose, by the owner's own writes and by imports, so every write
    * meets the same rules (spec 2.3, 9.1).
    */
-  submit(input: ProposalInput, ctx: { source: Source; trust: Trust }): ProposeResult {
+  submit(input: ProposalInput, ctx: SubmitContext): ProposeResult {
     // The text checks run first, outside the transaction: they need no stored state, and a slow
     // input must never hold the write lock that every other client is waiting for.
     const screened = this.screen(input);
@@ -748,7 +759,7 @@ export class PaiNode {
     return { raw, content, quarantine: riskReasons(raw, input.value), classification: classify(content, input.value) };
   }
 
-  private runPipeline(input: ProposalInput, ctx: { source: Source; trust: Trust }, screened: Screened): ProposeResult {
+  private runPipeline(input: ProposalInput, ctx: SubmitContext, screened: Screened): ProposeResult {
     const { trust, source } = ctx;
     const access = trust.kind === 'grant' ? trust.access : undefined;
     const nowMs = this.now();
@@ -857,7 +868,7 @@ export class PaiNode {
           if (t.confirmed) pending.push('confirmed_memory');
         }
       }
-    } else if (quarantine.length === 0) {
+    } else if (quarantine.length === 0 && !ctx.knownNew) {
       // No slot: an exact repeat of something this caller can already read is a duplicate.
       const twin = this.store.listByStatus('accepted').map((r) => r.memory)
         .find((m) => m.key === undefined && input.key === undefined && same(m) && !isExpired(m, nowMs) && canRead(m));

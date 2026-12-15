@@ -119,12 +119,13 @@ starts a small web server on this computer and opens it in your browser. It stay
 | Overview | How many memories, what waits for you, what to do next, recent activity |
 | Review | Approve or reject proposals that wait for you, file one under the suggested category, discard or keep quarantined items, answer requests to forget |
 | Memories | Search and read your memories with their history, add one, mark one confirmed, forget one; see the memories that say they were derived from one you have forgotten |
+| Import | Bring over what another assistant (ChatGPT, Claude, Gemini or any other) remembers about you: copy a request into that assistant, paste its answer, then change categories, remove statements and accept them one by one or all at once |
 | Assistants | Add an assistant from a preset and copy its client key and launch configuration (shown once), add and revoke grants, replace or revoke its key, the two per-assistant switches |
 | Activity | The audit log, for everyone or one assistant |
 | Devices | See or change the relay (another relay needs the recovery key), add a device by QR code or typed code, answer pairing requests, see each device's grants and what it has not confirmed deleting, remove a device, see whether a removed device confirmed |
 | Backups | Pick the backup folder, back up now, see the backups on disk, check the recovery key you wrote down |
 
-The page notices by itself when an assistant proposes something. If the node finds that another node has replaced it, every page says so. Exports, imports, the bridge text and replacing the node's own keys are in the command line only, for now.
+The page notices by itself when an assistant proposes something. If the node finds that another node has replaced it, every page says so. Exports, importing a PAI export, the bridge text for another assistant and replacing the node's own keys are in the command line only, for now.
 
 How it is kept to you:
 
@@ -265,6 +266,7 @@ Run `node dist/cli.js --help` for the full list. In short:
 | List memories derived from one you have forgotten | `memory derived` |
 | Export and import | `export --out DIR [--history] [--passphrase-env VAR]`, `import FILE [--trusted]` |
 | Text to paste into another assistant | `bridge export --categories "preference.*,profile.*"` |
+| Import what another assistant remembers | `bridge import FILE --name LABEL` (or `-` for standard input), then `queue refile <id> --category C`, `queue approve <id>`, `bridge accept <import>` |
 | See who did what | `audit [--agent <agent>]` |
 | Pick the backup folder, back up now, list backups | `backup set-folder DIR`, `backup now`, `backup list` |
 | Check the recovery key you wrote down | `recovery verify` |
@@ -315,7 +317,7 @@ Things worth knowing:
 | §5 MCP interface | The six tools over stdio, with the protocol's tool definitions served as given; per-credential listing (`memory_get` also for a source that may only propose, which gets the status of its own waiting proposal); strict arguments; results with `structuredContent` and a text block; the six error codes a node returns; limits, with `value` at most 4,096 bytes of JSON and 8 levels, and rate limiting; in-conversation confirmation through elicitation, with a MAC'd request state bound to the principal and the arguments that expires after 10 minutes; the three `pai://` resources and two prompts |
 | §6 Grants | Agents with client keys, and devices and maker clouds with signing keys; the grant object; access evaluation as a union; read-back through `memory_get` and `memory_forget` only; the auto-accept level of a grant; expiry; revocation on the next request; presets; the audit log |
 | §9 Write validation | The four checks, with check 4 in the spec's order (classification, `derived`, the auto-accept level, owner review); duplicates that end validation early and count only against a memory the caller may read; baseline risk rules in English and Chinese; a sensitivity classifier for health, finance and identity; the pending queue and the quarantine with 30-day expiry |
-| §10 Export and import | Plaintext export (JSON plus a Markdown copy); passphrase-sealed export; import of a PAI export, trusted or not; the text export of the manual bridge |
+| §10 Export and import | Plaintext export (JSON plus a Markdown copy); passphrase-sealed export; import of a PAI export, trusted or not; the manual bridge in both directions: the text export, and the import of another assistant's memory text (split by line, a category suggested by rules, every statement pending until the owner accepts it, quarantined statements never accepted in bulk) |
 | §11 Versioning | Announces `{"version": "0.1", "profiles": []}` under the spec's placeholder `_meta` key |
 | §7.1–7.2 Identity and recovery | The recovery key; derivation of the identity key and of one backup key per certificate; the identity fingerprint and user id; a certificate and a relay from setup; nothing derived from the recovery key is kept except the current backup key and its `seq_sig`; the one-time migration of a home that still held the identity key |
 | §10.3 Backups | The backup file (header with `seq` and `seq_sig`, plus secretstream); daily backups, and one within 10 minutes of a change a restore must not lose; rotation after 30 days; a node that stops when the folder holds a signed backup under a newer certificate; restore as a reviewed plan: choosing and excluding backups, carrying over what newer backups forgot, removed or narrowed, an unreadable newer backup, the device check, and the theft case |
@@ -345,9 +347,9 @@ Stated plainly, so nobody assumes otherwise. This node does **not** yet pass Cor
 - **A stopped node stays stopped.** A node that found a backup under a newer certificate has no command to start serving again. The way back is a restore into a new home.
 - **Remote MCP** (the Full profile): no Streamable HTTP, tunnel or OAuth. (§6.8)
 - **Change notifications.** No `notifications/tools/list_changed` and no resource subscriptions. Grant changes still apply on the next request. (§5.2.1, §5.9)
-- **Manual bridge, import side.** Importing another assistant's memory export (splitting text into statements and suggesting categories) is not built. (§10.4)
+- **Manual bridge, import side: no model.** Importing another assistant's memory text is built (the Import page, and `bridge import`). The text is split by line and categories are suggested by word rules in English and Chinese; no local model is used, so statements are stored as the assistant wrote them (the request the Import page gives asks for sentences about "the user", but nothing rewrites one that is not), and a paragraph of prose is split only at sentence ends. The classifier that raises health, finance and identity content is the node's baseline one: what it misses is filed by the word rules, and the owner sees every statement before it is accepted. It reads pasted text, and JSON such as the `memories.json` of a Claude data export, whose format is not published and was not checked against a real export. It does not read chat histories (ChatGPT's `conversations.json`, Gemini's `MyActivity.json`): those are conversations, not memories. (§10.4)
 - **Near-duplicate detection** across wording or languages. Only exact repeats are recognised. (§3.4)
-- **In the interface:** exports, imports, the bridge text, housekeeping and replacing the node's own keys are in the command line only. Setup in the interface has no field for the relay: it takes `PAI_DEFAULT_RELAY` or the placeholder, and the Devices page changes it afterwards. On the Devices page, a forgotten memory's "deleted on n of m devices" is shown per device as a count, not per memory. Outside the desktop app there are no notifications, and the interface is up only while the `pai-node ui` command runs.
+- **In the interface:** exports, importing a PAI export, the bridge text for another assistant, housekeeping and replacing the node's own keys are in the command line only. Setup in the interface has no field for the relay: it takes `PAI_DEFAULT_RELAY` or the placeholder, and the Devices page changes it afterwards. On the Devices page, a forgotten memory's "deleted on n of m devices" is shown per device as a count, not per memory. Outside the desktop app there are no notifications, and the interface is up only while the `pai-node ui` command runs.
 - **Desktop app distribution.** A Developer ID signed, notarized build with a disk image is made by `npm run package` (see "The desktop app" above) and was made and checked on 2026-11-27 for Apple silicon. The built files are not in the repository and are not hosted anywhere yet. There is no automatic update, and no Windows, Linux or Intel Mac build has been made or tried.
 - **Windows** is untested. The keychain key store is macOS only.
 
@@ -390,6 +392,7 @@ Every push and pull request runs these on GitHub Actions ([`.github/workflows/ci
 | `test/access.test.ts` | Listing per credential; calls without a grant; `not_found` never reveals a memory; revocation on the next call; restricted categories |
 | `test/forget.test.ts` | Forgetting, tombstones, the bulk limit, history |
 | `test/export.test.ts` | Export against the export schema; export then import round trips; sealed exports; the bridge text |
+| `test/assistant-import.test.ts` | Import from another assistant: splitting lists in the styles of ChatGPT, Claude and Gemini, in English and Chinese; dates, headings and JSON exports; suggested categories, and a category line honoured only in PAI's own export and never to file lower; numbers, dates and bold words that look like markers; time on the longest adversarial line; every statement pending under "Imported from <label>"; nothing added twice; refiling and its sensitivity; accepting one or all; quarantined statements and imports of PAI exports never in bulk; the 30-day expiry; the audit entry without content |
 | `test/confirm.test.ts` | In-conversation confirmation: every answer, when the node does not ask, and the request state (tampering, expiry, binding) |
 | `test/owner.test.ts` | The queues, grants, the audit log, housekeeping |
 | `test/review.test.ts` | Regression tests for the defects three independent reviews found: risk-rule bypasses and false positives, slow patterns, unreadable timestamps, acceptance races and replayed answers, leaks about unreadable memories, edits to the database file, older stores, unbound backup headers, failed restores |
@@ -415,7 +418,7 @@ Every push and pull request runs these on GitHub Actions ([`.github/workflows/ci
 | `desktop/test/app.test.mjs` (run in `desktop/`) | The desktop app, started for real: the setup screen in a page without Node access, the launch configuration as a working MCP server, the count and the notification when something starts to wait |
 | `test/ui.test.ts` | The interface: the token, the `Host` and origin checks, no CORS and no cookies, the page's content security policy; then every owner task through its API, next to an agent process on the same home |
 
-Every tool result and error in the tests is validated against that tool's own output schema. At protocol commit `4a2acec`, `npm test` runs 464 tests in 121 suites.
+Every tool result and error in the tests is validated against that tool's own output schema. At protocol commit `4a2acec`, `npm test` runs 539 tests in 131 suites.
 
 Layout: `src/node.ts` holds the protocol rules, `src/owner.ts` the owner-only operations, `src/server.ts` the MCP wiring, `src/store.ts` and `src/keystore.ts` storage and keys, `src/identity.ts`, `src/certificate.ts` and `src/backup.ts` the recovery key, the node certificate and backups, `src/restore.ts` the restore plan, `src/app.ts` creating, opening and restoring a node, `src/link/` devices, `src/cli.ts` the command line, `src/ui.ts` the interface's server and API. The page itself is `ui/` (plain HTML, CSS and JavaScript modules, no build step).
 

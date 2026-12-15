@@ -36,7 +36,7 @@ This guide is for the owner of the node: you. It follows the order in which you 
 |---|---|---|
 | Desktop app | Everyday use | Open the PAI app |
 | Browser interface | When you do not want the app | Run `node dist/cli.js ui` in a terminal |
-| Command line | Exports, imports, scripts | Run `node dist/cli.js <command>` in a terminal |
+| Command line | Exports, importing a PAI export, scripts | Run `node dist/cli.js <command>` in a terminal |
 
 The desktop app and the browser interface show the same pages. This guide calls both "the interface".
 
@@ -462,7 +462,7 @@ The command asks for the recovery key, prints the plan, and asks before it resto
 
 ## 12. Export, import and taking memory to another assistant
 
-These three are in the command line only, for now. If you have only the desktop app and no source checkout, the command line is reachable like this (one line):
+Bringing over what another assistant remembers is on the Import page of the interface, described below. Exports, importing a PAI export and the text for another assistant are in the command line only, for now. If you have only the desktop app and no source checkout, the command line is reachable like this (one line):
 
 ```bash
 ELECTRON_RUN_AS_NODE=1 /Applications/PAI.app/Contents/MacOS/PAI /Applications/PAI.app/Contents/Resources/app/node/dist/cli.js --help
@@ -482,7 +482,7 @@ To encrypt it, put a passphrase in an environment variable and name the variable
 PAI_EXPORT_PASS='your passphrase' node dist/cli.js export --out ~/Desktop/pai-export --passphrase-env PAI_EXPORT_PASS
 ```
 
-**Import:**
+**Import a PAI export:**
 
 ```bash
 node dist/cli.js import ~/Desktop/pai-export/pai-export-….json
@@ -490,7 +490,33 @@ node dist/cli.js import ~/Desktop/pai-export/pai-export-….json
 
 By default every item goes to the Review page for you to approve. `--trusted` says you trust the file, and ordinary items are saved at once. A sealed export takes its passphrase through `--passphrase-env` too.
 
-**For an assistant without PAI (the manual bridge):**
+**Bring over what another assistant remembers (in the interface):**
+
+Open the Import page. It has three steps.
+
+1. **Ask your assistant.** Pick ChatGPT, Claude, Gemini or "Another assistant", copy the request shown, paste it into a new conversation with that assistant, and copy its whole answer. A list you copy from the assistant's own memory settings works too.
+2. **Paste the answer** into the box and select Read it. The label is shown as the source of these memories: "Imported from ChatGPT". You can also choose a text file, or the `memories.json` from a Claude data export.
+3. **Check and accept.** Each line of the answer is listed as one statement with a suggested category. Change a category, remove what you do not want, accept statements one by one, or select Accept all.
+
+What to know:
+
+- **Nothing enters your memory until you accept it.** Until then no assistant can read it. What you accept is marked as confirmed by you. What you leave is deleted after 30 days; you find it again under "Imports still waiting" on the Import page, and on the Review page.
+- **The text is treated as data.** Nothing in it is followed. A line that reads like an instruction, a payment detail or a secret is quarantined: it is never accepted with the rest, and you decide each one.
+- **Health, finance and identity** statements are suggested under those restricted categories. Changing the category afterwards does not lower their sensitivity.
+- **The categories are suggestions** made by word rules, not by a model. Check them. A statement nothing fits goes under `profile.background`.
+- **Pasting the same list twice adds nothing twice.** A statement that is already in your memory, or already waits from an earlier import, is counted as known and left out.
+- **One import takes up to 500 statements** of at most 500 characters each. The page says how many it left out and why, including the assistant's own opening and closing remarks.
+- **Chat histories are not memories.** ChatGPT's `conversations.json` and Gemini's `MyActivity.json` cannot be imported.
+
+The same from the command line:
+
+```bash
+node dist/cli.js bridge import ~/Desktop/chatgpt-memories.txt --name ChatGPT
+```
+
+It lists each statement with its id. `queue refile <id> --category C` changes a category, `queue approve <id>` accepts one, and `bridge accept <import id>` accepts everything still pending from that import.
+
+**Take memory to an assistant without PAI (the manual bridge, outward):**
 
 ```bash
 node dist/cli.js bridge export --categories "preference.*,profile.*"
@@ -564,9 +590,9 @@ Quit the app and every AI client, and delete the node's folder (`~/.pai-node` by
 - **Assistants on a second computer:** they cannot connect to the node on this one yet.
 - **AI on the web or on a phone**: it cannot reach the node on your computer until the node supports remote connections.
 - **A full release**: the desktop app is signed and notarized for Macs with Apple silicon, but there is no place to download it from yet, no automatic update, and no build for Intel Macs, Windows or Linux.
-- **Export and import in the interface**: command line only. The same goes for replacing the node's own keys.
+- **Export, and importing a PAI export, in the interface**: command line only. The same goes for replacing the node's own keys.
 - **Replacing the recovery key**: not possible; the protocol does not define it yet either.
-- **Importing another assistant's memory export**: not built.
+- **Importing an assistant's chat history**: only memory lists can be imported (section 12), not conversations. Categories are suggested by word rules, not by a model, so check them.
 - **Search by meaning**: search matches words, not paraphrases.
 
 ---
@@ -602,6 +628,7 @@ Every command starts with `node dist/cli.js` (left out below). The full list: `n
 | Replace the node's own keys | `node rotate-keys` |
 | Export / import | `export --out DIR`, `import FILE [--trusted]` |
 | Text for another assistant | `bridge export --categories "FILTER,FILTER"` |
+| Import what another assistant remembers | `bridge import FILE --name LABEL`, `queue refile ID --category C`, `bridge accept IMPORT-ID` |
 | Activity | `audit [--agent NAME] [--limit N]` |
 
 Levels are `low`, `medium`, `high` and `restricted`.

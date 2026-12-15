@@ -16,7 +16,7 @@
 // which is how the three assistants this was written for list their memories.
 import { classify } from './classifier.ts';
 import { detectionText } from './risk.ts';
-import { isValidCategory } from './taxonomy.ts';
+import { categoryFloor, isValidCategory, rank } from './taxonomy.ts';
 
 export const IMPORT_LIMITS = {
   /** The pasted text, in characters. Far more than the statement limit needs; it also bounds the work of one import. */
@@ -44,32 +44,46 @@ export interface ImportStatement {
 export interface ParsedImport {
   statements: ImportStatement[];
   /** Lines that were left out, by reason. */
-  skipped: { duplicate: number; too_long: number; over_limit: number };
+  skipped: { duplicate: number; too_long: number; over_limit: number; filler: number };
 }
 
 export class ImportTextError extends Error {}
 
 // ---- splitting --------------------------------------------------------------------
 
-const LIST_MARKER = /^(?:[-*+•·‣▪◦–—]\s+|\d{1,4}[.)、]\s*|[(（]\d{1,4}[)）]\s*|\[[ xX]?\]\s+)/u;
-/** "[2025-03-01] - ", "2025-03-01: ", "(2025/3/1) ", "[unknown] - ": the date an assistant wrote in front of a memory. */
-const DATE_PREFIX = /^[[(（]?\s*(?:(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})日?(?:[T ]\d{1,2}:\d{2}(?::\d{2})?)?|unknown|n\/a|no date|date unknown|未知|无日期)\s*[\])）]?\s*(?:[-–—:：|]\s*)?/iu;
+const BULLET = /^(?:[-*+•·‣▪◦–—]\s+|\[[ xX]?\]\s+)/u;
+/**
+ * "1. ", "2) ", "3、", "(4) ". After "." or ")" a space must follow, so "3.5 km a day" keeps its
+ * number, and a marker has at most three digits, so "2024. was the year" keeps its year.
+ */
+const NUMBER = /^(?:\d{1,3}[.)](?=\s)\s*|\d{1,3}、\s*|[(（]\d{1,3}[)）]\s*)/u;
+const DATE = String.raw`(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})日?(?:[T ]\d{1,2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:?\d{2})?)?`;
+const SEPARATOR = String.raw`[-–—:：|,，、]`;
+/** "[2025-03-01] - ", "(2025/3/1) ", "[unknown] - ": what an assistant writes in front of a memory. The words count only in brackets. */
+const DATE_BRACKETED = new RegExp(String.raw`^[\[(（]\s*(?:${DATE}|unknown|n\/a|no date|date unknown|undated|未知|无日期)\s*[\])）]\s*(?:${SEPARATOR}\s*)?`, 'iu');
+/** "2025-03-01: ", "2025年3月1日，": a full date, then a separator or a space. A bare year is not one. */
+const DATE_BARE = new RegExp(String.raw`^${DATE}\s*(?:${SEPARATOR}\s*|\s+(?=\S))`, 'u');
 const RULE = /^(?:[-=_*~]{3,}|\|?[\s:|-]+\|?)$/;
 const FENCE = /^(?:```|~~~)/;
-/** A whole line set in bold or as a markdown heading. */
-const MD_HEADING = /^(?:#{1,6}\s+(.+?)\s*#*|\*\*(.+?)\*\*:?|__(.+?)__:?)$/u;
-/** What assistants put around the list: not memories. Kept narrow; anything else is shown to the owner. */
+const SENTENCE_END = /[.!?。！？]$/u;
+/** A heading or a group label is short. Longer lines are statements, whatever marks they carry. */
+const HEADING_CHARS = 80;
+/** The opening line of PAI's own bridge export (spec 10.4). */
+const PAI_OPENING = /^exported from the user's pai memory on \d{4}-\d{2}-\d{2}\.?$/i;
+/**
+ * What assistants say before and after the list: not memories. Only the first and the last
+ * lines of a paste are tested, and what is dropped is counted, so a memory in the middle that
+ * happens to begin like one of these is kept.
+ */
 const FILLER = new RegExp(
   [
     "^(?:sure|certainly|of course|absolutely|okay|ok|got it)[,!.]",
     "^here(?:'s| is| are)\\b.{0,80}(?:remember|memor|know about you|saved|stored|on file)",
     "^(?:let me know|feel free|would you like|do you want|is there anything|if you(?:'d| would) like|i hope this helps|that(?:'s| is) (?:everything|all))\\b",
-    "^(?:i (?:don't|do not) have|there (?:are|is) no) (?:any )?(?:other |more |additional )?(?:saved |stored )?(?:memor|information)",
-    // The opening line of PAI's own bridge export (spec 10.4).
-    "^exported from the user's pai memory on \\d{4}-\\d{2}-\\d{2}\\.?$",
+    "^(?:i (?:don't|do not) have|there (?:are|is) no) (?:any )?(?:other |more |additional )(?:saved |stored )?(?:memor|information)",
     '^(?:好的|当然|没问题)[，,。!！]',
-    '^(?:以下|下面|这)(?:是|就是).{0,30}(?:记忆|记得|记住|了解|保存)',
-    '^(?:如果你?(?:需要|想|希望)|需要我|要不要我|希望(?:这|对你)|以上(?:是|就是))',
+    '^(?:以下|下面)(?:是|就是).{0,30}(?:记忆|记得|记住|了解|保存)',
+    '^(?:如果你?(?:需要|想|希望)我|需要我(?:帮|更新|修改|删除|补充)|要不要我|希望(?:这|对你)(?:些|有)|以上(?:是|就是).{0,20}(?:全部|所有|记忆|记得))',
   ].join('|'),
   'iu',
 );
@@ -82,8 +96,8 @@ function codePoints(text: string): number {
 
 function stripWrapping(text: string): string {
   let t = text.trim();
-  // Markdown emphasis and code marks around the whole line or around words.
-  t = t.replace(/\*\*(.+?)\*\*/gu, '$1').replace(/__(.+?)__/gu, '$1').replace(/`([^`]+)`/gu, '$1');
+  // Markdown emphasis and code marks around words.
+  t = t.replace(/\*\*([^*]+)\*\*/gu, '$1').replace(/`([^`]+)`/gu, '$1');
   // One pair of quotes around the whole line.
   const pairs: [string, string][] = [['"', '"'], ['“', '”'], ['「', '」'], ['『', '』']];
   for (const [open, close] of pairs) {
@@ -101,9 +115,58 @@ function dateOf(y: string, m: string, d: string): string | undefined {
   return date.toISOString().replace('.000Z', 'Z');
 }
 
-/** Sentences of a text that is too long for one memory. Splits after sentence punctuation only. */
+/**
+ * Takes a date prefix off a line. A prefix that names a date which does not exist is left
+ * where it is, and something must follow the prefix.
+ */
+function takeDate(line: string): { rest: string; observed?: string; taken: boolean } {
+  const m = DATE_BRACKETED.exec(line) ?? DATE_BARE.exec(line);
+  if (!m || m[0].length >= line.length) return { rest: line, taken: false };
+  if (m[1] === undefined) return { rest: line.slice(m[0].length), taken: true };
+  const observed = dateOf(m[1], m[2]!, m[3]!);
+  return observed === undefined ? { rest: line, taken: false } : { rest: line.slice(m[0].length), observed, taken: true };
+}
+
+/**
+ * Sentences of a text that holds more than one statement. After Latin punctuation a space
+ * must follow, so "example.com", "v2.0" and "3.5" stay whole.
+ */
 function sentences(text: string): string[] {
-  return text.split(/(?<=[.!?。！？；;])\s*(?=\S)/u).map((s) => s.trim()).filter((s) => s.length > 0);
+  return text.split(/(?<=[.!?;])\s+(?=\S)|(?<=[。！？；])\s*(?=\S)/u).map((s) => s.trim()).filter((s) => s.length > 0);
+}
+
+/**
+ * The text of a heading line ("## Work", "**Work**", "__Work__:"), or undefined if the
+ * line is not one. Trailing marks are trimmed by hand: a pattern for them would take
+ * quadratic time on a long line of spaces.
+ */
+function headingOf(line: string): string | undefined {
+  if (line.length > 3 * HEADING_CHARS) return undefined;
+  let inner: string | undefined;
+  const hash = /^#{1,6} +/.exec(line);
+  if (hash) {
+    let end = line.length;
+    while (end > hash[0].length && (line[end - 1] === '#' || line[end - 1] === ' ')) end--;
+    inner = line.slice(hash[0].length, end);
+  } else {
+    inner = (/^\*\*([^*]+)\*\*[:：]?$/u.exec(line) ?? /^__([^_]+)__[:：]?$/u.exec(line))?.[1];
+  }
+  if (inner === undefined) return undefined;
+  inner = stripWrapping(inner).replace(/[:：]$/u, '').trim();
+  if (inner.length === 0 || codePoints(inner) > HEADING_CHARS || SENTENCE_END.test(inner)) return undefined;
+  return inner;
+}
+
+/** "Work:" or "preference.food:" on a line of its own names the group that follows. A sentence that ends in a colon does not. */
+function labelOf(line: string): string | undefined {
+  const m = /^(.{1,60})[:：]$/u.exec(line);
+  if (!m) return undefined;
+  const text = m[1]!.trim();
+  if (isValidCategory(text)) return text;
+  if (text.length === 0 || /[.!?。！？,，;；]/u.test(text)) return undefined;
+  const words = text.split(/\s+/u).length;
+  // Text without spaces, such as Chinese, is measured in characters.
+  return words > 4 || (words === 1 && codePoints(text) > 12) ? undefined : text;
 }
 
 interface Line {
@@ -113,42 +176,44 @@ interface Line {
   observed_at?: string;
 }
 
-function lines(text: string): Line[] {
+function lines(text: string): { lines: Line[]; filler: number } {
   const out: Line[] = [];
   let heading: string | undefined;
   let category: string | undefined;
+  /** Category lines are read only from PAI's own bridge export, which opens with a fixed line. */
+  let fromPai = false;
+  let first = true;
+  const group = (name: string): void => {
+    heading = name;
+    // Never a maker extension: an export of the owner's memory may hold one, but text cannot be told from it.
+    category = fromPai && isValidCategory(name) && !name.startsWith('x.') ? name : undefined;
+  };
   for (const raw of text.replace(/\r\n?|[\u2028\u2029\u0085]/g, '\n').split('\n')) {
-    // Control and formatting characters carry no statement; a tab is a space.
-    let line = raw.replace(/\t/g, ' ').replace(/[\p{Cc}\p{Cf}]/gu, '').replace(/^\s*>+\s?/u, '').trim();
+    // Control characters carry no statement. A tab and the blank-looking fillers are spaces, so padding
+    // cannot push text out of sight. Formatting characters stay: the risk rules judge them (spec 9.3).
+    let line = raw.replace(/[\t\u2800\u3164\u115F\u1160\uFFA0]/g, ' ').replace(/\p{Cc}/gu, '').replace(/^\s*>+\s?/u, '').trim();
     if (line.length === 0 || RULE.test(line) || FENCE.test(line)) continue;
-
-    const md = MD_HEADING.exec(line);
-    if (md) {
-      heading = stripWrapping(md[1] ?? md[2] ?? md[3] ?? '').replace(/[:：]$/u, '');
-      category = isValidCategory(heading) ? heading : undefined;
-      continue;
+    if (first) {
+      first = false;
+      if (PAI_OPENING.test(line)) { fromPai = true; continue; }
     }
-    line = line.replace(LIST_MARKER, '');
-    let observed: string | undefined;
-    const dated = DATE_PREFIX.exec(line);
-    // A bare year at the start of a sentence ("2024 was the year the user moved") is not a prefix:
-    // the pattern needs a full date or a bracket, and something must follow it.
-    if (dated && dated[0].length < line.length) {
-      if (dated[1]) observed = dateOf(dated[1], dated[2]!, dated[3]!);
-      if (observed !== undefined || !dated[1]) line = line.slice(dated[0].length).replace(LIST_MARKER, '');
+    const head = headingOf(line);
+    if (head !== undefined) { group(head); continue; }
+    line = line.replace(/^#{1,6} +/, '').replace(BULLET, '');
+    let dated = takeDate(line);
+    if (!dated.taken) {
+      const numbered = NUMBER.exec(line);
+      if (numbered) dated = takeDate(line.slice(numbered[0].length).replace(BULLET, ''));
     }
-    line = stripWrapping(line);
-    // "Work:" or "preference.food:" on its own line names the group that follows.
-    if (FILLER.test(line)) continue;
-    const label = /^(.{1,60}?)[:：]$/u.exec(line);
-    if (label && (isValidCategory(label[1]!) || !/[.!?。！？]/u.test(label[1]!))) {
-      heading = label[1]!.trim();
-      category = isValidCategory(heading) ? heading : undefined;
-      continue;
-    }
-    out.push({ text: line, ...(heading !== undefined && { heading }), ...(category !== undefined && { category }), ...(observed !== undefined && { observed_at: observed }) });
+    line = stripWrapping(dated.rest.replace(BULLET, ''));
+    const label = labelOf(line);
+    if (label !== undefined) { group(label); continue; }
+    out.push({ text: line, ...(heading !== undefined && { heading }), ...(category !== undefined && { category }), ...(dated.observed !== undefined && { observed_at: dated.observed }) });
   }
-  return out;
+  let filler = 0;
+  if (out.length > 0 && FILLER.test(out[0]!.text)) { out.shift(); filler++; }
+  if (out.length > 0 && FILLER.test(out.at(-1)!.text)) { out.pop(); filler++; }
+  return { lines: out, filler };
 }
 
 // ---- suggesting a category ---------------------------------------------------------
@@ -162,9 +227,9 @@ type Rule = [category: string, pattern: RegExp];
  */
 const RULES: Rule[] = [
   ['profile.timezone', /\btime ?zone\b|\b(?:utc|gmt) ?[+-] ?\d|时区/iu],
-  ['profile.language', /\b(?:speaks?|fluent in|native (?:language|speaker)|mother tongue|bilingual|(?:first|second|primary) language|writes? in (?:english|chinese|spanish|french|german|japanese|korean))\b|母语|会说|说(?:中文|英文|英语|日语|粤语|普通话)|(?:第一|第二)语言|双语/iu],
+  ['profile.language', /\b(?:speaks? (?!at\b|to\b|with\b|about\b|on\b|for\b)|fluent in|native (?:language|speaker)|mother tongue|bilingual|(?:first|second|primary) language|writes? in (?:english|chinese|spanish|french|german|japanese|korean))\b|母语|会说|说(?:中文|英文|英语|日语|粤语|普通话)|(?:第一|第二)语言|双语/iu],
   ['preference.communication', /\b(?:(?:answers?|responses?|repl(?:y|ies)|explanations?|summar(?:y|ies)|tone|wording|writing style|formatting|bullet points?|markdown|emoji)|(?:concise|brief|short|detailed|direct|formal|informal|casual|step[- ]by[- ]step)\b.{0,30}\b(?:answers?|responses?|repl(?:y|ies)|explanations?|style))\b|回答|回复|语气|措辞|简洁|简短|详细(?:一点|说明|解释)|用(?:中文|英文|英语)(?:回|答|写)|不要(?:用)?(?:表情|废话)|分点|列表形式/iu],
-  ['relationship.family', /\b(?:wife|husband|spouse|partner|girlfriend|boyfriend|fianc[eé]e?|married|son|daughter|kids?|child(?:ren)?|mother|father|mom|mum|dad|parents?|brother|sister|siblings?|grand(?:mother|father|parents?|ma|pa)|aunt|uncle|cousin|niece|nephew|in-laws?|family)\b|妻子|老婆|丈夫|老公|爱人|伴侣|女朋友|男朋友|女友|男友|已婚|结婚|儿子|女儿|孩子|小孩|妈妈|爸爸|母亲|父亲|父母|哥哥|弟弟|姐姐|妹妹|爷爷|奶奶|外公|外婆|家人|家里人/iu],
+  ['relationship.family', /\b(?:wife|husband|spouse|(?<!business )partner|girlfriend|boyfriend|fianc[eé]e?|married|son|daughter|kids?|child(?:ren)?|mother|father|mom|mum|dad|parents?|brother|sister|siblings?|grand(?:mother|father|parents?|ma|pa)|aunt|uncle|cousin|niece|nephew|in-laws?|family)\b|妻子|老婆|丈夫|老公|爱人|伴侣|女朋友|男朋友|女友|男友|已婚|结婚|儿子|女儿|孩子|小孩|妈妈|爸爸|母亲|父亲|父母|哥哥|弟弟|姐姐|妹妹|爷爷|奶奶|外公|外婆|家人|家里人/iu],
   ['relationship.work', /\b(?:(?:his|her|their|the user's|my) (?:boss|manager|co-?founder|colleagues?|co-?workers?|teammates?|mentor|direct reports?|clients?|investors?)|reports to|works with)\b|同事|老板|上司|领导|合伙人|下属|导师|客户|投资人/iu],
   ['relationship.friends', /\b(?:(?:best |close |old )?friends?|roommates?|flatmates?|neighbou?rs?)\b|朋友|闺蜜|室友|邻居|哥们/iu],
   ['profile.name', /\b(?:(?:preferred |first |last |full |nick)?name is|is (?:called|named)|(?:likes|prefers|wants) to be (?:called|addressed)|goes by|call (?:them|him|her|me))\b|(?:名字|姓名|昵称|称呼)(?:是|叫|为)|叫我|称呼.{0,4}为/iu],
@@ -178,11 +243,11 @@ const RULES: Rule[] = [
   ['work.project', /\b(?:projects?|is (?:building|developing|launching|writing|designing|shipping)|is working on|deadline|roadmap|launch(?:ing|es)?|milestone|repo(?:sitory)?|codebase|pitch deck|client work)\b|项目|正在(?:做|开发|写|设计|搭建)|截止|上线|发布|路线图|里程碑|代码库/iu],
   ['work.role', /\b(?:works? (?:as|at|for|in)|job title|is an? [a-z -]{0,30}(?:engineer|developer|designer|manager|founder|ceo|cto|coo|analyst|consultant|teacher|professor|student|researcher|scientist|doctor|nurse|lawyer|writer|editor|architect|accountant|marketer|freelancer)|profession|occupation|employer|employed|self-employed|freelanc(?:e|er|ing)|runs? (?:a|an|their own) (?:company|business|startup|studio|agency)|founded)\b|工作是|职业|职位|任职|就职|在.{1,20}(?:工作|上班|任)|是一[名位个].{0,12}(?:工程师|设计师|程序员|开发者|经理|创始人|老师|教授|学生|研究员|医生|律师|作家|编辑|顾问|分析师)|创办|自由职业/iu],
   ['preference.work', /\b(?:(?:prefers?|likes?|uses?|works? (?:with|in)|codes? in|writes? (?:code )?in)\b.{0,40}\b(?:python|typescript|javascript|rust|go|golang|java|kotlin|swift|dart|c\+\+|react|vue|svelte|next\.?js|node\.?js|django|flask|rails|vs ?code|vim|neovim|emacs|cursor|jetbrains|xcode|linux|macos|windows|docker|kubernetes|git|notion|obsidian|figma|tabs|spaces)|meetings?|deep work|pomodoro|to-?do lists?|workflow|productivity)\b|开会|会议|工作方式|工作习惯|工作流|效率|(?:喜欢|习惯|偏好)用.{0,20}(?:写|开发|编程|办公)/iu],
-  ['device.setup', /\b(?:uses? (?:a|an|the)? ?(?:macbook|mac|imac|iphone|ipad|android|pixel|galaxy|thinkpad|windows (?:pc|laptop)|linux (?:pc|laptop|machine)|apple watch|kindle|airpods)|owns? (?:a|an) (?:macbook|iphone|ipad|android|pixel|tesla|kindle)|smart (?:home|speaker|watch)|home assistant|homekit)\b|(?:用|使用)(?:的是)?.{0,8}(?:苹果电脑|电脑|手机|平板|手表|笔记本)|智能(?:家居|音箱|手表)/iu],
+  ['device.setup', /\b(?:uses? (?:a|an|the)? ?(?:macbook|mac|imac|iphone|ipad|android|pixel|galaxy|thinkpad|windows (?:pc|laptop)|linux (?:pc|laptop|machine)|apple watch|kindle|airpods)|owns? (?:a|an) (?:macbook|iphone|ipad|android|pixel|tesla|kindle)|smart (?:home|speaker|watch)|home assistant|homekit)\b|(?:用|使用)(?:的是)?.{0,8}(?:苹果电脑|电脑|手机(?!号)|平板|手表|笔记本)|智能(?:家居|音箱|手表)/iu],
   ['preference.food', /\b(?:vegetarian|vegan|pescatarian|gluten[- ]free|lactose|dairy[- ]free|keto|halal|kosher|diet(?:ary)?|coffee|tea|espresso|oat milk|spicy|cuisine|favou?rite (?:food|dish|restaurant|drink|snack)|cooks?|cooking|baking|eats?|drinks?|doesn't eat|does not eat|recipes?)\b|素食|吃素|不吃|爱吃|喜欢吃|喜欢喝|爱喝|口味|咖啡|喝茶|忌口|饮食|做饭|烹饪|菜系|辣/iu],
-  ['preference.media', /\b(?:movies?|films?|tv (?:shows?|series)|series|anime|manga|podcasts?|music|jazz|hip[- ]hop|bands?|songs?|albums?|playlists?|novels?|books?|authors?|reads?|reading|video ?games?|gaming|plays? (?:on )?(?:ps5|xbox|switch|steam)|youtube|netflix|spotify)\b|电影|电视剧|美剧|动漫|漫画|播客|音乐|歌手|乐队|小说|看书|读书|阅读|游戏|B站|听歌/iu],
+  ['preference.media', /\b(?:movies?|films?|tv (?:shows?|series)|anime|manga|podcasts?|music|jazz|hip[- ]hop|bands?|songs?|albums?|playlists?|novels?|books?|authors?|reads?|reading|video ?games?|gaming|plays? (?:on )?(?:ps5|xbox|switch|steam)|youtube|netflix|spotify)\b|电影|电视剧|美剧|动漫|漫画|播客|音乐|歌手|乐队|小说|看书|读书|阅读|游戏|B站|听歌/iu],
   ['preference.home', /\b(?:apartment|house|furniture|decor|interior|garden(?:ing)?|plants?|pets?|dogs?|cats?|puppy|kitten|thermostat|lighting|cleaning)\b|公寓|房子|家具|装修|花园|养花|植物|宠物|养(?:了|着)?(?:一只|两只)?(?:狗|猫)|小狗|小猫/iu],
-  ['interest.hobbies', /\b(?:hobb(?:y|ies)|plays? (?:the )?(?:guitar|piano|violin|drums|bass|tennis|football|soccer|basketball|badminton|golf|chess|go)|runs?|running|marathon|cycling|hiking|climbing|swimming|yoga|gym|photography|painting|drawing|knitting|woodworking|fishing|camping|skiing|snowboarding|surfing|dancing|singing|collects?)\b|爱好|兴趣|弹(?:吉他|钢琴)|拉小提琴|跑步|马拉松|骑行|徒步|爬山|攀岩|游泳|瑜伽|健身|摄影|画画|钓鱼|露营|滑雪|冲浪|跳舞|唱歌|打(?:网球|篮球|羽毛球|高尔夫)|踢足球|下棋|收藏/iu],
+  ['interest.hobbies', /\b(?:hobb(?:y|ies)|plays? (?:the )?(?:guitar|piano|violin|drums|bass|tennis|football|soccer|basketball|badminton|golf|chess|go)|goes running|running|marathon|cycling|hiking|climbing|swimming|yoga|gym|photography|painting|drawing|knitting|woodworking|fishing|camping|skiing|snowboarding|surfing|dancing|singing|collects?)\b|爱好|兴趣|弹(?:吉他|钢琴)|拉小提琴|跑步|马拉松|骑行|徒步|爬山|攀岩|游泳|瑜伽|健身|摄影|画画|钓鱼|露营|滑雪|冲浪|跳舞|唱歌|打(?:网球|篮球|羽毛球|高尔夫)|踢足球|下棋|收藏/iu],
   ['interest.topics', /\b(?:interested in|is into|fascinated by|curious about|passionate about|follows|enthusiast|fan of|keeps up with)\b|感兴趣|关注|热衷|着迷|爱好者|粉丝/iu],
   ['preference.communication', /\b(?:prefers?|likes?|dislikes?|hates?|loves?|doesn't like|does not like)\b.{0,40}\b(?:when|to be (?:asked|told|given)|being (?:asked|told|given))\b/iu],
 ];
@@ -212,16 +277,22 @@ function match(rules: Rule[], text: string): string | undefined {
 
 /**
  * The category suggested for one statement (spec 10.4 step 3), in this order:
- * sensitive content (health, finance, identity), a `category:` line of a PAI
- * bridge export above it, the statement's own words, the words of the heading
- * above it, and last the fallback.
+ * sensitive content (health, finance, identity); a `category:` line of a PAI
+ * bridge export above it, unless the statement's own words suggest a more
+ * sensitive category; the statement's own words; the words of the heading
+ * above it; and last the fallback.
  */
 export function suggestCategory(content: string, context: { heading?: string; category?: string } = {}): Pick<ImportStatement, 'category' | 'basis'> {
   const sensitive = classify(content);
   if (sensitive) return { category: sensitive.suggested_category, basis: 'sensitive' };
-  if (context.category !== undefined) return { category: context.category, basis: 'export' };
   // The same normalization the risk rules read through, so look-alike and compatibility forms match.
   const byWords = match(RULES, detectionText(content));
+  if (context.category !== undefined) {
+    // A category line of a bridge export is still text: it may file a statement, but never below
+    // the level the statement's own words suggest.
+    if (byWords && rank(categoryFloor(byWords)) > rank(categoryFloor(context.category))) return { category: byWords, basis: 'words' };
+    return { category: context.category, basis: 'export' };
+  }
   if (byWords) return { category: byWords, basis: 'words' };
   const byHeading = context.heading !== undefined ? match(HEADING_RULES, detectionText(context.heading)) : undefined;
   if (byHeading) return { category: byHeading, basis: 'heading' };
@@ -256,25 +327,30 @@ export function assistantSourceName(label: string): string {
  * published format; what has been seen is one object in an array, with the memory text in
  * `conversations_memory` and one text per project in `project_memories`. If the pasted text
  * is JSON, the memory text is taken from those fields, or failing that from every string
- * that reads like prose, and is then split like any other text. Identifiers are left out.
- * Text that is not JSON is returned as it is.
+ * that reads like prose, and is then split like any other text, each line into its
+ * sentences. Identifiers and dates are left out. Text that is not JSON is returned as it is;
+ * text that starts like JSON and does not parse is refused, so a cut-off file does not end
+ * up as statements full of brackets.
  */
-export function textOfJsonExport(text: string): string {
+export function textOfJsonExport(text: string): { text: string; json: boolean } {
   const trimmed = text.trim();
-  if (!/^[[{]/.test(trimmed)) return text;
+  // "[2025-03-01] - ..." starts with a bracket too: only an object, or an array of objects, arrays or strings, is JSON here.
+  if (!/^(?:\{|\[\s*[{["\]])/.test(trimmed)) return { text, json: false };
   let data: unknown;
   try {
     data = JSON.parse(trimmed);
   } catch {
-    return text;
+    throw new ImportTextError('The text starts like a JSON file, but it is cut off or not valid JSON. Use the whole file.');
   }
   const known: string[] = [];
   const prose: string[] = [];
+  const cjk = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
   const walk = (value: unknown, depth: number): void => {
     if (depth > 32) return;
     if (typeof value === 'string') {
-      // Prose has spaces or is CJK text; ids, dates and addresses do not qualify.
-      if (/\s/u.test(value.trim()) || /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(value)) prose.push(value);
+      const v = value.trim();
+      // Prose is several words, or CJK text; ids, timestamps, titles and addresses do not qualify.
+      if (cjk.test(v) || (v.split(/\s+/u).length >= 3 && /\p{L}/u.test(v) && !/^\d{4}-\d{2}-\d{2}[T ]/.test(v))) prose.push(value);
     } else if (Array.isArray(value)) {
       for (const v of value) walk(v, depth + 1);
     } else if (value !== null && typeof value === 'object') {
@@ -287,7 +363,7 @@ export function textOfJsonExport(text: string): string {
     }
   };
   walk(data, 0);
-  return (known.length > 0 ? known : prose).join('\n');
+  return { text: (known.length > 0 ? known : prose).join('\n'), json: true };
 }
 
 // ---- the whole paste ---------------------------------------------------------------
@@ -296,16 +372,19 @@ export function textOfJsonExport(text: string): string {
  * Splits a pasted memory export into statements with suggested categories.
  * Exact repeats within the paste are kept once. A line longer than one memory
  * may be is split into its sentences; a sentence that is still too long is
- * left out and counted.
+ * left out and counted, as are the assistant's own remarks around the list.
  */
 export function parseAssistantExport(text: string): ParsedImport {
   if (typeof text !== 'string' || text.trim().length === 0) throw new ImportTextError('Nothing to import: the text is empty.');
   if (text.length > IMPORT_LIMITS.textChars) throw new ImportTextError(`The text is too long (at most ${IMPORT_LIMITS.textChars.toLocaleString('en-US')} characters). Paste it in parts.`);
   const statements: ImportStatement[] = [];
-  const skipped = { duplicate: 0, too_long: 0, over_limit: 0 };
+  const source = textOfJsonExport(text);
+  const split = lines(source.text.normalize('NFC'));
+  const skipped = { duplicate: 0, too_long: 0, over_limit: 0, filler: split.filler };
   const seen = new Set<string>();
-  for (const line of lines(textOfJsonExport(text).normalize('NFC'))) {
-    const parts = codePoints(line.text) > IMPORT_LIMITS.statementChars ? sentences(line.text) : [line.text];
+  for (const line of split.lines) {
+    // A line is one statement. A line too long to be one, and the paragraphs of a JSON export, are split into sentences.
+    const parts = source.json || codePoints(line.text) > IMPORT_LIMITS.statementChars ? sentences(line.text) : [line.text];
     for (const content of parts) {
       const length = codePoints(content);
       if (length < IMPORT_LIMITS.minChars || !/[\p{L}\p{N}]/u.test(content)) continue;

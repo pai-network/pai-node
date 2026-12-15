@@ -124,7 +124,7 @@ describe('pai-node command line', () => {
     assert.match(fails('bridge', 'import', file), /--name/);
     assert.match(fails('bridge', 'import', join(dir, 'missing.txt'), '--name', 'ChatGPT'), /No such file/);
     const imported = run('bridge', 'import', file, '--name', 'ChatGPT');
-    const batch = /Import (imp_[0-9A-HJKMNP-TV-Z]{26}) \(Imported from ChatGPT\): 5 statements — 4 waiting for you, 1 quarantined, 0 already in your memory, 0 refused\./.exec(imported)![1]!;
+    const batch = /Import (imp_[0-9A-HJKMNP-TV-Z]{26}) \(Imported from ChatGPT\): 5 statements — 4 waiting for you, 1 quarantined, 0 already in your memory or already waiting, 0 refused\./.exec(imported)![1]!;
     assert.match(imported, /Nothing was accepted/);
     assert.ok(!imported.includes('\u001b'), 'no escape sequence reaches the terminal');
     assert.match(run('status'), /0 accepted/);

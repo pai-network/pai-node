@@ -36,7 +36,7 @@
 |---|---|---|
 | 桌面应用 | 日常使用 | 打开 PAI 应用 |
 | 浏览器界面 | 不想装应用时 | 终端运行 `node dist/cli.js ui` |
-| 命令行 | 导出、导入、脚本 | 终端运行 `node dist/cli.js <命令>` |
+| 命令行 | 导出、导入 PAI 导出文件、脚本 | 终端运行 `node dist/cli.js <命令>` |
 
 桌面应用和浏览器界面显示的是同一套页面，下文统称“界面”。
 
@@ -462,7 +462,7 @@ node dist/cli.js restore /路径/备份文件夹 --home ~/.pai-node
 
 ## 12. 导出、导入和带到别的助手
 
-这三项目前只在命令行里。只装了桌面应用、没有源码时，可以这样调用命令行（一行）：
+把其他助手记住的内容搬过来，在界面的“导入”页里做，见下文。导出、导入 PAI 导出文件和给其他助手的文本，目前只在命令行里。只装了桌面应用、没有源码时，可以这样调用命令行（一行）：
 
 ```bash
 ELECTRON_RUN_AS_NODE=1 /Applications/PAI.app/Contents/MacOS/PAI /Applications/PAI.app/Contents/Resources/app/node/dist/cli.js --help
@@ -482,7 +482,7 @@ node dist/cli.js export --out ~/Desktop/pai-export
 PAI_EXPORT_PASS='你的口令' node dist/cli.js export --out ~/Desktop/pai-export --passphrase-env PAI_EXPORT_PASS
 ```
 
-**导入：**
+**导入 PAI 导出文件：**
 
 ```bash
 node dist/cli.js import ~/Desktop/pai-export/pai-export-….json
@@ -490,7 +490,33 @@ node dist/cli.js import ~/Desktop/pai-export/pai-export-….json
 
 默认每一条都进入“待你确认”，由你逐条批准。加 `--trusted` 表示你信任这个文件，普通内容直接保存。加密的导出文件同样用 `--passphrase-env` 提供口令。
 
-**带到不支持 PAI 的助手（手动桥接）：**
+**把其他助手记住的内容搬过来（在界面里）：**
+
+打开“导入”页，一共三步。
+
+1. **问你的助手。** 选 ChatGPT、Claude、Gemini 或“其他助手”，复制页面上的那段话，粘贴到和那个助手的新对话里，再把它的整段回答复制下来。直接复制助手记忆设置里的列表也可以。
+2. **粘贴回答**，然后点“读取”。名称会显示为这些记忆的来源：“Imported from ChatGPT”。也可以选择一个文本文件，或 Claude 数据导出包里的 `memories.json`。
+3. **检查并接受。** 回答里的每一行列为一条陈述，带一个建议的类别。可以改类别、删掉不要的、逐条接受，或点“全部接受”。
+
+需要知道的：
+
+- **你接受之前，什么都不会进入你的记忆。** 在那之前，任何助手都读不到。你接受的会标为“已由你确认”。留下不处理的 30 天后删除；这期间可以在“导入”页的“还在等待的导入”里找到，也在“待你确认”页里。
+- **这段文字只当作数据。** 里面的任何话都不会被执行。读起来像指令、付款信息或密钥的行会被隔离：它们不会随其余内容一起接受，由你逐条决定。
+- **健康、财务和身份证件**类的陈述会建议归入对应的受限类别。之后改类别，不会降低它们的敏感度。
+- **类别只是建议**，按字词规则给出，没有用模型，请检查。什么都对不上的陈述归入 `profile.background`。
+- **同一份列表粘贴两次，不会重复添加。** 已在你记忆里的，或上一次导入后还在等待的陈述，会算作已有，不再读入。
+- **一次导入最多 500 条**，每条最多 500 个字符。页面会说明有多少条没有读入，以及原因，包括助手开头和结尾的客套话。
+- **聊天记录不是记忆。** ChatGPT 的 `conversations.json` 和 Gemini 的 `MyActivity.json` 不能导入。
+
+命令行里做同一件事：
+
+```bash
+node dist/cli.js bridge import ~/Desktop/chatgpt-memories.txt --name ChatGPT
+```
+
+它会列出每条陈述和编号。`queue refile <编号> --category 类别` 改类别，`queue approve <编号>` 接受一条，`bridge accept <导入编号>` 接受这次导入里所有还在等待的条目。
+
+**把记忆带到不支持 PAI 的助手（手动桥接，向外）：**
 
 ```bash
 node dist/cli.js bridge export --categories "preference.*,profile.*"
@@ -564,9 +590,9 @@ node dist/cli.js bridge export --categories "preference.*,profile.*"
 - **第二台电脑上的助手**：还不能接到这台电脑的节点上。
 - **网页版和手机上的 AI**：它们连不到你电脑上的节点，要等节点支持远程连接。
 - **完整的发行**：桌面应用已为 Apple 芯片的 Mac 签名并公证，但还没有下载地址，没有自动更新，也没有 Intel Mac、Windows 和 Linux 的构建。
-- **界面里的导出、导入**：只在命令行。更换节点自身的密钥也是。
+- **界面里的导出和导入 PAI 导出文件**：只在命令行。更换节点自身的密钥也是。
 - **更换恢复密钥**：做不到，协议本身也还没有定义。
-- **导入其他助手导出的记忆**：还没有做。
+- **导入助手的聊天记录**：只能导入记忆列表（第 12 节），不能导入对话。类别按字词规则建议，没有用模型，请检查。
 - **按语义搜索**：搜索按字词匹配，不理解同义表达。
 
 ---
@@ -602,6 +628,7 @@ node dist/cli.js bridge export --categories "preference.*,profile.*"
 | 更换节点自身的密钥 | `node rotate-keys` |
 | 导出 / 导入 | `export --out 文件夹`、`import 文件 [--trusted]` |
 | 给其他助手的文本 | `bridge export --categories "类别,类别"` |
+| 导入其他助手记住的内容 | `bridge import 文件 --name 名称`、`queue refile 编号 --category 类别`、`bridge accept 导入编号` |
 | 活动记录 | `audit [--agent 名称] [--limit N]` |
 
 级别是 `low`、`medium`、`high`、`restricted`，对应界面里的低、中、高、受限。

@@ -31,7 +31,6 @@ import qrcode from 'qrcode-generator';
 import { defaultKeyStore, type KeyStoreKind, NodeLockedError } from './keystore.ts';
 import type { Action, Memory } from './model.ts';
 import type { ProposalInput } from './node.ts';
-import { IMPORT_LIMITS } from './assistant-import.ts';
 import { GRANT_NOTICE, type GrantInput, MOVED_NOTICE, OwnerError, PRESETS, RECOVERY_NOTICE } from './owner.ts';
 import { protocolSource, taxonomyFile } from './protocol.ts';
 import { type AutoAccept, type Sensitivity } from './taxonomy.ts';
@@ -489,7 +488,8 @@ export async function startUi(opts: UiOptions): Promise<RunningUi> {
 
     // ---- import from an AI assistant (spec 10.4) ----
     'POST /api/import/assistant': (body) => {
-      const r = ready().owner.importFromAssistant(str(body, 'text', IMPORT_LIMITS.textChars), str(body, 'label', 256));
+      // The length of the text is checked by the import itself, which says what to do about it.
+      const r = ready().owner.importFromAssistant(str(body, 'text', MAX_BODY_BYTES), str(body, 'label', 256));
       // The waiting statements are read from the queue by the batch; only what was not stored is listed here.
       return {
         batch: r.batch,

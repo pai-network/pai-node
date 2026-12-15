@@ -1348,15 +1348,13 @@ let importSummary = null;
 
 async function importCheck(page, batch) {
   const data = await get(`/api/import/assistant?batch=${encodeURIComponent(batch)}`);
-  const again = async () => { await renderView(); await poll(); };
-  const act = (path, body) => async () => { await attempt(() => post(path, body)); await again(); };
   const startOver = () => { importBatch = null; importSummary = null; renderView(); };
   add(page, h('header', { class: 'page-head with-action' }, h('h1', {}, t('import.step3')), button(t('import.new'), startOver)));
   if (importSummary && importSummary.batch === batch) {
     const s = importSummary;
     add(page, h('p', { class: 'note' }, t('import.result', { n: s.counts.statements, pending: s.counts.pending, quarantined: s.counts.quarantined, known: s.counts.already_known, refused: s.counts.refused })));
-    if (s.skipped.duplicate + s.skipped.too_long + s.skipped.over_limit > 0) {
-      add(page, h('p', { class: 'note' }, t('import.skipped', { duplicate: s.skipped.duplicate, long: s.skipped.too_long, over: s.skipped.over_limit })));
+    if (s.skipped.duplicate + s.skipped.too_long + s.skipped.over_limit + s.skipped.filler > 0) {
+      add(page, h('p', { class: 'note' }, t('import.skipped', { duplicate: s.skipped.duplicate, long: s.skipped.too_long, over: s.skipped.over_limit, filler: s.skipped.filler })));
     }
     if (s.refused.length > 0) {
       add(page, h('details', { class: 'advanced' }, h('summary', {}, `${t('import.refused')} (${s.refused.length})`),
@@ -1364,32 +1362,83 @@ async function importCheck(page, batch) {
     }
   }
   if (data.pending.length + data.quarantined.length === 0) {
+    // Finished: the next visit to this page starts a new import.
+    importBatch = null;
     add(page, empty(t('import.done.title'), t('import.done.text'), button(t('import.done.memories'), () => go('memories'), 'primary')));
     return true;
   }
+
+  // One decision changes one card. The page is not drawn again for it, so the owner keeps their place
+  // in a long list, and a category typed into another card is not lost.
+  const rows = new Map();
+  const left = () => rows.size + page.querySelectorAll('.card.risky').length;
+  const all = button('', () => acceptAll(), 'primary');
+  const count = () => {
+    all.textContent = t('import.accept.all', { n: rows.size });
+    all.disabled = rows.size === 0;
+    if (left() === 0) renderView();
+  };
+  const settle = async (card, path, body) => {
+    const done = await attempt(() => post(path, body));
+    if (!done) return renderView();
+    rows.delete(body.id);
+    card.remove();
+    count();
+    await poll();
+    return undefined;
+  };
+  /** Saves every category the owner typed and did not save. False if the node refused one. */
+  const saveEdits = async () => {
+    for (const [id, row] of rows) {
+      const wanted = row.category.value.trim();
+      if (wanted === '' || wanted === row.saved) continue;
+      const done = await attempt(() => post('/api/queue/refile', { id, category: wanted }));
+      if (!done) { row.category.focus(); return false; }
+      row.saved = done.memory.category;
+    }
+    return true;
+  };
+  const acceptAll = async () => {
+    const n = rows.size;
+    const yes = await ask({ title: t('import.accept.all.title', { n }), text: t('import.accept.all.text'), confirm: t('import.accept.all', { n }) });
+    if (!yes) return;
+    // "Accept all" means what is on the screen: the categories as the owner left them.
+    if (!(await saveEdits())) return;
+    const done = await attempt(() => post('/api/import/assistant/accept', { batch }));
+    if (done) toast(done.failed.length > 0 ? t('import.accept.conflict', { n: done.failed.length }) : t('import.accepted', { n: done.accepted.length }), done.failed.length > 0 ? 'bad' : 'ok');
+    await renderView();
+    await poll();
+  };
+
   if (data.pending.length > 0) {
     add(page, h('section', {},
       h('p', { class: 'note' }, t('import.review.lead', { source: data.source_name })),
-      h('div', { class: 'row' }, button(t('import.accept.all', { n: data.pending.length }), async () => {
-        const yes = await ask({ title: t('import.accept.all.title', { n: data.pending.length }), text: t('import.accept.all.text'), confirm: t('import.accept.all', { n: data.pending.length }) });
-        if (!yes) return;
-        const done = await attempt(() => post('/api/import/assistant/accept', { batch }));
-        if (done) toast(done.failed.length > 0 ? t('import.accept.failed', { n: done.failed.length }) : t('import.accepted', { n: done.accepted.length }), done.failed.length > 0 ? 'bad' : 'ok');
-        await again();
-      }, 'primary')),
+      h('div', { class: 'row' }, all),
       h('datalist', { id: 'import-category-list' }, categoryOptions().map((c) => h('option', { value: c }))),
       data.pending.map((item) => {
+        const id = item.memory.id;
         const category = h('input', { type: 'text', list: 'import-category-list', spellcheck: false, value: item.memory.category, 'aria-label': t('import.category') });
+        const row = { category, saved: item.memory.category };
+        rows.set(id, row);
+        const filed = h('code', {}, slot(item.memory));
+        const level = h('span', {}, sensitivityChip(item.memory.sensitivity));
         const save = button(t('import.category.save'), async () => {
-          const wanted = category.value.trim();
-          const done = await attempt(() => post('/api/queue/refile', { id: item.memory.id, category: wanted }));
-          if (done) toast(t('import.category.saved', { category: done.memory.category }));
-          await again();
+          const done = await attempt(() => post('/api/queue/refile', { id, category: category.value.trim() }));
+          if (!done) return;
+          row.saved = done.memory.category;
+          category.value = done.memory.category;
+          filed.textContent = slot(done.memory);
+          level.replaceChildren(sensitivityChip(done.memory.sensitivity));
+          save.disabled = true;
+          toast(t('import.category.saved', { category: done.memory.category }));
         }, 'small');
         save.disabled = true;
-        category.addEventListener('input', () => { save.disabled = category.value.trim() === item.memory.category || category.value.trim() === ''; });
-        return h('article', { class: 'card' },
-          memoryBlock(item.memory),
+        category.addEventListener('input', () => { save.disabled = category.value.trim() === row.saved || category.value.trim() === ''; });
+        const card = h('article', { class: 'card' },
+          h('div', { class: 'mem' },
+            h('p', { class: 'mem-content' }, item.memory.content),
+            h('div', { class: 'mem-meta' }, filed, level, h('span', {}, t('common.from', { name: item.memory.source.name })), h('span', {}, when(item.memory.observed_at))),
+          ),
           item.would_replace && h('p', { class: 'why warn-text' }, t('review.replaces', {
             content: item.would_replace.content,
             source: t('common.from', { name: item.would_replace.source.name }),
@@ -1398,14 +1447,14 @@ async function importCheck(page, batch) {
           h('div', { class: 'row end' }, field(t('import.category'), category), save),
           h('div', { class: 'row' },
             // Accepting uses the category in the field, so an edit that was not saved first is not lost.
-            button(t('import.accept'), async () => {
+            button(t('import.accept'), () => {
               const wanted = category.value.trim();
-              await attempt(() => post('/api/queue/approve', { id: item.memory.id, ...(wanted && wanted !== item.memory.category && { category: wanted }) }));
-              await again();
+              return settle(card, '/api/queue/approve', { id, ...(wanted && wanted !== row.saved && { category: wanted }) });
             }, 'primary'),
-            button(t('import.remove'), act('/api/queue/reject', { id: item.memory.id }), 'danger'),
+            button(t('import.remove'), () => settle(card, '/api/queue/reject', { id }), 'danger'),
           ),
         );
+        return card;
       }),
     ));
   }
@@ -1413,19 +1462,23 @@ async function importCheck(page, batch) {
     add(page, h('section', {},
       h('h2', {}, t('import.quarantine')),
       h('p', { class: 'note' }, t('import.quarantine.lead')),
-      data.quarantined.map((item) => h('article', { class: 'card risky' },
-        memoryBlock(item.memory),
-        h('p', { class: 'why' }, h('strong', {}, `${t('review.why')}: `), reasonsText(item.reasons)),
-        h('div', { class: 'row' },
-          button(t('review.discard'), act('/api/queue/discard', { id: item.memory.id }), 'primary'),
-          button(t('review.release'), async () => {
-            const yes = await ask({ title: t('review.release.confirm.title'), text: t('review.release.confirm.text', { reasons: reasonsText(item.reasons) }), confirm: t('review.release'), danger: true });
-            if (yes) await act('/api/queue/release', { id: item.memory.id })();
-          }),
-        ),
-      )),
+      data.quarantined.map((item) => {
+        const card = h('article', { class: 'card risky' },
+          memoryBlock(item.memory),
+          h('p', { class: 'why' }, h('strong', {}, `${t('review.why')}: `), reasonsText(item.reasons)),
+          h('div', { class: 'row' },
+            button(t('review.discard'), () => settle(card, '/api/queue/discard', { id: item.memory.id }), 'primary'),
+            button(t('review.release'), async () => {
+              const yes = await ask({ title: t('review.release.confirm.title'), text: t('review.release.confirm.text', { reasons: reasonsText(item.reasons) }), confirm: t('review.release'), danger: true });
+              if (yes) await settle(card, '/api/queue/release', { id: item.memory.id });
+            }),
+          ),
+        );
+        return card;
+      }),
     ));
   }
+  count();
   return true;
 }
 
@@ -1479,10 +1532,12 @@ async function importView(page) {
     const chosen = file.files[0];
     if (!chosen) return;
     // Read here, in the page: the file never goes anywhere but to the node on this computer.
+    // In bytes: no script takes more than four for a character.
     if (chosen.size > 4 * IMPORT_TEXT_CHARS) return toast(t('import.file.big'), 'bad');
     text.value = await chosen.text();
   });
   const read = button(t('import.go'), async () => {
+    if (text.value.length > IMPORT_TEXT_CHARS) return void toast(t('import.text.big', { n: IMPORT_TEXT_CHARS.toLocaleString(locale()) }), 'bad');
     read.disabled = true;
     try {
       const result = await attempt(() => post('/api/import/assistant', { text: text.value, label: label.value }));

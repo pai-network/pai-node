@@ -1008,14 +1008,16 @@ async function main(): Promise<void> {
           out(JSON.stringify(r, null, 2));
           break;
         }
-        out(`Import ${r.batch} (${r.source_name}): ${r.counts.statements} statements — ${r.counts.pending} waiting for you, ${r.counts.quarantined} quarantined, ${r.counts.already_known} already in your memory, ${r.counts.refused} refused.`);
+        out(`Import ${r.batch} (${r.source_name}): ${r.counts.statements} statements — ${r.counts.pending} waiting for you, ${r.counts.quarantined} quarantined, ${r.counts.already_known} already in your memory or already waiting, ${r.counts.refused} refused.`);
         // The statements are another program's text: shown without characters that could redraw the terminal.
         for (const i of r.items) {
-          const state = i.error !== undefined ? `refused: ${i.error}` : i.result!.status === 'pending' || i.result!.status === 'quarantined' ? `${i.result!.status}  ${i.result!.id}` : 'already in your memory';
-          out(`  ${i.category.padEnd(26)}  ${state}\n      "${cleanText(i.content, 500)}"`);
+          const state = i.error !== undefined ? `refused: ${i.error}` : i.known ? 'already known' : `${i.result!.status}  ${i.result!.id}`;
+          // Cut short: a long statement padded with blank-looking characters could otherwise wrap into what reads like a line of this command.
+          const shown = cleanText(i.content, 500);
+          out(`  ${i.category.padEnd(26)}  ${state}\n      "${[...shown].length > 160 ? `${[...shown].slice(0, 160).join('')}…` : shown}"`);
         }
-        const left = r.skipped.duplicate + r.skipped.too_long + r.skipped.over_limit;
-        if (left > 0) out(`Left out: ${r.skipped.duplicate} repeated in the text, ${r.skipped.too_long} longer than one memory may be, ${r.skipped.over_limit} beyond the limit of one import (import the rest separately).`);
+        const left = r.skipped.duplicate + r.skipped.too_long + r.skipped.over_limit + r.skipped.filler;
+        if (left > 0) out(`Left out: ${r.skipped.duplicate} repeated in the text, ${r.skipped.too_long} longer than one memory may be, ${r.skipped.over_limit} beyond the limit of one import (import the rest separately), ${r.skipped.filler} opening or closing remarks of the assistant.`);
         out('Nothing was accepted. Change a category with "pai-node queue refile", accept one with "pai-node queue approve",');
         out(`or accept everything pending from this import with "pai-node bridge accept ${r.batch}". What you do not accept is deleted after 30 days.`);
         if (r.counts.quarantined > 0) out('Quarantined statements are never accepted in bulk: see "pai-node queue list", then "queue release" or "queue discard".');
