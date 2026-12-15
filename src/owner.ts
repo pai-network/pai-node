@@ -7,6 +7,7 @@ import { type BackupFile, backupFileName, type BackupHeader, backupOfNewerCertif
 import { type BackupCredential, credentialForExisting, issueCertificate, type LinkConfig, setupRelay } from './certificate.ts';
 import { b64u, blake2b, fromB64u, passphraseKey, PWHASH_MEMLIMIT, PWHASH_OPSLIMIT, randomBytes, sodium, utf8 } from './crypto.ts';
 import { formatRecoveryKey, type Identity, type LegacyIdentitySecrets, openLegacySecrets, openRecoveryKey, withRecoveryKey } from './identity.ts';
+import { assistantSourceName, ImportTextError, type ImportStatement, type ParsedImport, parseAssistantExport } from './assistant-import.ts';
 import { ToolError } from './errors.ts';
 import { AGENT_ID_RE, MEMORY_ID_RE, newId } from './ids.ts';
 import { DEVICE_ID_RE } from './wire/types.ts';
@@ -78,6 +79,25 @@ export interface SealedExportFile {
   kdf: { alg: 'argon2id13'; salt: string; opslimit: number; memlimit: number };
   nonce: string;
   ct: string;
+}
+
+/** One statement of an assistant import (spec 10.4) and what the validation pipeline did with it. */
+export interface AssistantImportItem {
+  content: string;
+  /** The category it was filed under: the suggestion. */
+  category: string;
+  basis: ImportStatement['basis'];
+  result?: ProposeResult;
+  /** Set when the pipeline refused the statement outright; nothing was stored. */
+  error?: string;
+}
+
+export interface AssistantImport {
+  batch: string;
+  source_name: string;
+  items: AssistantImportItem[];
+  counts: { statements: number; pending: number; quarantined: number; already_known: number; refused: number };
+  skipped: ParsedImport['skipped'];
 }
 
 export interface ImportItemResult {
@@ -641,6 +661,92 @@ export class Owner {
       batch, trusted: opts.trusted === true, items: results.length, accepted: count('accepted'), pending: count('pending'), quarantined: count('quarantined'), errors: results.filter((r) => r.error).length,
     });
     return { batch, results };
+  }
+
+  // ---- the manual bridge: import from an AI assistant (spec 10.4) ---------------
+
+  /**
+   * Takes the text the owner pasted from another assistant. Each statement becomes a
+   * proposal from a new import source named "Imported from <label>" and goes through the
+   * validation pipeline as an import the owner has not marked as trusted: whatever the
+   * risk rules do not quarantine or refuse waits as pending, under the suggested category,
+   * until the owner accepts it. Nothing is accepted here.
+   */
+  importFromAssistant(text: string, label: string): AssistantImport {
+    let parsed: ParsedImport;
+    let name: string;
+    try {
+      name = assistantSourceName(label);
+      parsed = parseAssistantExport(text);
+    } catch (err) {
+      if (err instanceof ImportTextError) throw new OwnerError(err.message);
+      throw err;
+    }
+    const batch = newId('imp', this.node.now());
+    const items: AssistantImportItem[] = [];
+    for (const s of parsed.statements) {
+      const input: ProposalInput = { category: s.category, content: s.content, ...(s.observed_at !== undefined && { observed_at: s.observed_at }) };
+      try {
+        const result = this.node.submit(input, { source: { kind: 'import', id: batch, name }, trust: { kind: 'import', trusted: false } });
+        items.push({ content: s.content, category: s.category, basis: s.basis, result });
+      } catch (err) {
+        items.push({ content: s.content, category: s.category, basis: s.basis, error: err instanceof ToolError ? err.message : 'internal: the statement could not be imported' });
+      }
+    }
+    const count = (status: string) => items.filter((i) => i.result?.status === status).length;
+    const counts = {
+      statements: items.length,
+      pending: count('pending'),
+      quarantined: count('quarantined'),
+      already_known: items.filter((i) => i.result !== undefined && i.result.status !== 'pending' && i.result.status !== 'quarantined').length,
+      refused: items.filter((i) => i.error !== undefined).length,
+    };
+    // The audit log holds no content (spec 6.7), and the label is the owner's own text: only the batch and the counts.
+    this.node.audit(OWNER, 'owner.import_assistant', items.flatMap((i) => (i.result && (i.result.status === 'pending' || i.result.status === 'quarantined') ? [i.result.id] : [])), 'ok', {
+      batch, ...counts, skipped: parsed.skipped.duplicate + parsed.skipped.too_long + parsed.skipped.over_limit,
+    });
+    return { batch, source_name: name, items, counts, skipped: parsed.skipped };
+  }
+
+  /** What still waits from one import: its pending and its quarantined statements, oldest first. */
+  importWaiting(batch: string): { pending: MemoryRecord[]; quarantined: MemoryRecord[] } {
+    const of = (status: 'pending' | 'quarantined') => this.store.listByStatus(status).filter((r) => r.memory.source.kind === 'import' && r.memory.source.id === batch);
+    return { pending: of('pending'), quarantined: of('quarantined') };
+  }
+
+  /** Files a pending proposal under another category without accepting it (spec 10.4 step 4: the owner can edit categories). */
+  refilePending(id: string, category: string): Memory {
+    const memory = this.store.tx(() => {
+      const rec = this.requireWaiting(id, 'pending');
+      if (category !== rec.memory.category) {
+        this.refile(rec, category);
+        this.store.putMemory(rec);
+      }
+      return rec.memory;
+    });
+    this.node.audit(OWNER, 'owner.refile', [id], 'ok');
+    return memory;
+  }
+
+  /**
+   * Accepts every pending statement of one import at once (spec 10.4 steps 4 and 5). Quarantined
+   * statements are never part of it (step 7): each is released one by one, or discarded. A
+   * statement that can no longer be accepted is reported and stays in the queue.
+   */
+  approveImport(batch: string): { accepted: string[]; failed: { id: string; error: string }[]; quarantined: number } {
+    const waiting = this.importWaiting(batch);
+    const accepted: string[] = [];
+    const failed: { id: string; error: string }[] = [];
+    for (const rec of waiting.pending) {
+      try {
+        this.approve(rec.memory.id);
+        accepted.push(rec.memory.id);
+      } catch (err) {
+        if (!(err instanceof OwnerError) && !(err instanceof ToolError)) throw err;
+        failed.push({ id: rec.memory.id, error: err.message });
+      }
+    }
+    return { accepted, failed, quarantined: waiting.quarantined.length };
   }
 
   // ---- the manual bridge: export to an AI assistant (spec 10.4) -----------------
