@@ -658,6 +658,8 @@ node dist/cli.js bridge export --categories "preference.*,profile.*"
 node dist/cli.js init --relay https://relay.example
 ```
 
+**设备页只在有事可做的时候出现。** 用 PAI 默认中继的节点，在默认中继还不存在的时候什么也配对不了，所以应用的菜单里不显示这一页。像上面那样指定了你自己的中继的节点，或者已经有设备、有邀请的节点，会显示这一页。想在任何节点上都看到它，启动应用或 `pai-node ui` 时设置 `PAI_SHOW_DEVICES=1`。
+
 “设备”页会显示“经由 …”和中继的地址。旁边的“更换中继”会要你填新地址和恢复密钥。只有在没有配对任何设备时才能更换中继。
 
 ### 添加设备

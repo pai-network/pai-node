@@ -30,6 +30,14 @@ import type { NodeCert } from './wire/types.ts';
  */
 export const DEFAULT_RELAY = 'https://relay.painetwork.net';
 
+/**
+ * Whether the default relay is in service. While it is not, a node that uses
+ * it cannot pair a device, so the interface leaves the Devices page out for
+ * such a node (see `devicesPage` in ui.ts). Set this to true in the release
+ * that follows the relay going live.
+ */
+export const DEFAULT_RELAY_LIVE = false;
+
 export class CertificateError extends Error {}
 
 /** The relay for a node that is being set up: an explicit choice, else PAI_DEFAULT_RELAY, else the default. */

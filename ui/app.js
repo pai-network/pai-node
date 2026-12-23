@@ -227,9 +227,13 @@ let lastCounts = '';
 let pollTimer;
 
 const ROUTES = ['overview', 'review', 'memories', 'import', 'agents', 'devices', 'activity', 'backups'];
+/** The pages this node offers. Devices is left out while the node has no relay in service to pair through (the node decides: devices_page). */
+function routes() {
+  return ROUTES.filter((name) => name !== 'devices' || nodeState?.devices_page === true);
+}
 function route() {
   const name = location.hash.replace(/^#\/?/, '');
-  return ROUTES.includes(name) ? name : 'overview';
+  return routes().includes(name) ? name : 'overview';
 }
 function go(name) {
   if (route() === name) renderView();
@@ -490,7 +494,7 @@ function showLocked() {
 function renderShell() {
   redraw = null;
   document.querySelector('.toast')?.remove();
-  const nav = ROUTES.map((name) => h('a', { class: 'nav-link', href: `#/${name}`, 'data-route': name },
+  const nav = routes().map((name) => h('a', { class: 'nav-link', href: `#/${name}`, 'data-route': name },
     h('span', {}, t(`nav.${name}`)),
     name === 'review' && h('span', { class: 'badge hidden', id: 'review-badge' }),
     name === 'devices' && h('span', { class: 'badge hidden', id: 'devices-badge' }),

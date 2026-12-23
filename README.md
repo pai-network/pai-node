@@ -244,7 +244,7 @@ The relay is named at `init`, because the node's first certificate carries it. `
 
 A relay address is always `https`. `PAI_RELAY_DEV_MAP` maps such an address to plain HTTP on a loopback address for a relay under test, and to nothing else.
 
-**There is no public relay yet.** A node set up without `--relay` and without `PAI_DEFAULT_RELAY` names a placeholder address (`DEFAULT_RELAY` in `src/certificate.ts`) where nothing runs. The spec puts pairing-code drops on the PAI default relay; until one exists, the drop goes to the relay in `PAI_DEFAULT_RELAY`, and without it to the node's own relay, and a device pairing by code has to be given that address.
+**There is no public relay yet.** A node set up without `--relay` and without `PAI_DEFAULT_RELAY` names a placeholder address (`DEFAULT_RELAY` in `src/certificate.ts`) where nothing runs. The spec puts pairing-code drops on the PAI default relay; until one exists, the drop goes to the relay in `PAI_DEFAULT_RELAY`, and without it to the node's own relay, and a device pairing by code has to be given that address. For the same reason the interface leaves the Devices page out for a node that names the default relay and has no device or invitation (`DEFAULT_RELAY_LIVE` in `src/certificate.ts`; `PAI_SHOW_DEVICES=1` shows it anyway).
 
 **Changing the relay** (`relay set` with another address) needs the recovery key, because it needs a new certificate. It works only while no device is paired: see [What is not implemented](#what-is-not-implemented).
 

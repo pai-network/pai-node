@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { launchConfig, openNode } from '../src/app.ts';
+import { DEFAULT_RELAY, DEFAULT_RELAY_LIVE } from '../src/certificate.ts';
 import { type RunningUi, startUi } from '../src/ui.ts';
 
 const CLI = fileURLToPath(new URL('../src/cli.ts', import.meta.url));
@@ -177,6 +178,32 @@ describe('the interface: who may reach it', () => {
 });
 
 describe('the interface: the owner\'s tasks', () => {
+  it('leaves the Devices page out for a node on the default relay, until that relay is in service', async () => {
+    // The default relay's name, pointed at a closed loopback port: nothing leaves this machine.
+    const onDefault = { PAI_DEFAULT_RELAY: DEFAULT_RELAY, PAI_RELAY_DEV_MAP: `${DEFAULT_RELAY}=http://127.0.0.1:9,https://other.pai.test=http://127.0.0.1:9` };
+    const ui = await start(tempHome(), { PATH: process.env.PATH ?? '', ...onDefault });
+    const { get, post } = client(ui);
+    assert.equal((await get('/api/state')).devices_page, undefined, 'not stated before the node exists');
+    const made = await post('/api/setup', { key_store: 'file' });
+    assert.equal((await get('/api/overview')).certificate.relay, DEFAULT_RELAY);
+    assert.equal((await get('/api/state')).devices_page, DEFAULT_RELAY_LIVE);
+    // It hides a page and refuses nothing: the routes answer as before.
+    assert.equal((await get('/api/devices')).relay, DEFAULT_RELAY);
+    // A relay of the owner's own brings the page back.
+    await post('/api/devices/relay', { url: 'https://other.pai.test', recovery_key: made.recovery_key });
+    assert.equal((await get('/api/state')).devices_page, true);
+
+    // Asked for by name, for testing.
+    const forced = await start(tempHome(), { PATH: process.env.PATH ?? '', ...onDefault, PAI_SHOW_DEVICES: '1' });
+    await client(forced).post('/api/setup', { key_store: 'file' });
+    assert.equal((await client(forced).get('/api/state')).devices_page, true);
+
+    // A node on any other relay has the page from the start.
+    const other = await start();
+    await client(other).post('/api/setup', { key_store: 'file' });
+    assert.equal((await client(other).get('/api/state')).devices_page, true);
+  });
+
   it('sets up a node and shows the recovery key once', async () => {
     const ui = await start();
     const { get, post, refused } = client(ui);

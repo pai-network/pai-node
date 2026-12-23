@@ -658,6 +658,8 @@ Every node has a relay from the moment it is created. A node created without one
 node dist/cli.js init --relay https://relay.example
 ```
 
+**The Devices page appears only when there is something to do on it.** A node on PAI's default relay cannot pair anything while that relay does not exist, so the app leaves the page out of its menu. It shows the page for a node that names a relay of your own, as above, and for a node that already has a device or an invitation. To see it on any node, start the app or `pai-node ui` with `PAI_SHOW_DEVICES=1` set.
+
 The Devices page shows "Through …" with the relay's address. "Change relay" next to it asks for the new address and your recovery key. A relay can be changed only while no device is paired.
 
 ### Adding a device

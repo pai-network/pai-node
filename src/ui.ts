@@ -18,7 +18,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { initNode, launchConfig, type OpenNode, openNode, readConfig, restoreNode, type ServerCommand } from './app.ts';
 import { BackupError } from './backup.ts';
-import { CertificateError } from './certificate.ts';
+import { CertificateError, DEFAULT_RELAY, DEFAULT_RELAY_LIVE } from './certificate.ts';
 import { planRestore, type RestoreChoices, scanForRestore } from './restore.ts';
 import { parseDevMap } from './wire/relay-client.ts';
 import { b64u, randomBytes } from './crypto.ts';
@@ -31,7 +31,7 @@ import qrcode from 'qrcode-generator';
 import { defaultKeyStore, type KeyStoreKind, NodeLockedError } from './keystore.ts';
 import type { Action, Memory } from './model.ts';
 import type { ProposalInput } from './node.ts';
-import { GRANT_NOTICE, type GrantInput, MOVED_NOTICE, OwnerError, PRESETS, RECOVERY_NOTICE } from './owner.ts';
+import { GRANT_NOTICE, type GrantInput, MOVED_NOTICE, type Owner, OwnerError, PRESETS, RECOVERY_NOTICE } from './owner.ts';
 import { protocolSource, taxonomyFile } from './protocol.ts';
 import { type AutoAccept, type Sensitivity } from './taxonomy.ts';
 
@@ -218,6 +218,19 @@ export async function startUi(opts: UiOptions): Promise<RunningUi> {
 
   type State = { state: 'setup' } | { state: 'locked'; message: string } | { state: 'ready'; n: OpenNode };
 
+  /**
+   * Whether the interface shows the Devices page. Pairing needs a relay that answers. Until the
+   * default relay is in service, a node that uses it has nothing to do on that page, so the page
+   * is left out. It stays for a node on a relay of the owner's own, for a node that already has
+   * a device, an invitation or a removal in progress, and when PAI_SHOW_DEVICES=1 asks for it.
+   * The routes under /api/devices answer either way: this hides a page, it is not a permission.
+   */
+  function devicesPage(owner: Owner): boolean {
+    if (DEFAULT_RELAY_LIVE || env.PAI_SHOW_DEVICES === '1') return true;
+    const relay = owner.certificate()?.relay;
+    return (relay !== undefined && relay !== DEFAULT_RELAY) || !new Link(owner).idle();
+  }
+
   function current(unlockEnv: NodeJS.ProcessEnv = env): State {
     if (opened) return { state: 'ready', n: opened };
     if (!readConfig(home)) return { state: 'setup' };
@@ -378,6 +391,8 @@ export async function startUi(opts: UiOptions): Promise<RunningUi> {
         home,
         platform: platform(),
         default_key_store: defaultKeyStore(),
+        // Whether the page offers Devices at all (see devicesPage).
+        ...(s.state === 'ready' && { devices_page: devicesPage(s.n.owner) }),
         // Set once this node found that another node has replaced it. The page then says so on every view.
         ...(s.state === 'ready' && s.n.owner.replaced() && { moved: { ...s.n.owner.replaced(), notice: MOVED_NOTICE } }),
       };
