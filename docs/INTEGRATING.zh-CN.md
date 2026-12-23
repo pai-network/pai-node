@@ -2,7 +2,7 @@
 
 这份指南写给做 AI 产品的人：戒指、耳机、眼镜、桌面设备，或者它们背后的云服务。目标是让产品能读写用户的 PAI 记忆。
 
-依据的是 PAI 协议 0.1（`pai-protocol` 提交 `4a2acec`）。协议规范是最终依据，本指南说明如何用本仓库的 SDK 满足规范。背后的设计见 [DESIGN-devices.md](DESIGN-devices.md)。英文版见 [INTEGRATING.md](INTEGRATING.md)，两个版本内容一致，如有出入以英文版为准。
+依据的是 PAI 协议 0.1（`pai-protocol` 提交 `ef1f52b`）。协议规范是最终依据，本指南说明如何用本仓库的 SDK 满足规范。背后的设计见 [DESIGN-devices.md](DESIGN-devices.md)。英文版见 [INTEGRATING.md](INTEGRATING.md)，两个版本内容一致，如有出入以英文版为准。
 
 **目前的状态。** 有三个 SDK：TypeScript 和 Python 运行在服务端，Dart 用于 Flutter app。Dart SDK 还没有在手机上的 app 里运行过。原生手机 app（Kotlin、Swift）和单片机的 SDK 还没有，公网中继也还没有人运营。今天你可以在自己的机器上把接入做完并完整测试，但还不能交付给用户。
 

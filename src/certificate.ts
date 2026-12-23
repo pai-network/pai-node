@@ -23,8 +23,9 @@ import type { NodeCert } from './wire/types.ts';
 
 /**
  * The relay a new node uses when neither the owner nor the environment names
- * one (spec 7.2, "At setup": the node chooses its relay). This address is a
- * PLACEHOLDER: the PAI default relay does not exist yet. It is written here
+ * one (spec 7.2, "At setup": the node chooses its relay). This is the address
+ * of the relay PAI will run; it is not in service yet (see DEFAULT_RELAY_LIVE
+ * below). It is written here
  * and nowhere else; everything that needs the default goes through
  * `setupRelay`.
  */

@@ -2,7 +2,7 @@
 
 This guide is for the people who build an AI product (a ring, earbuds, glasses, a desk device, or the cloud service behind one) and want it to read and write its user's PAI memory.
 
-It follows PAI Protocol 0.1 (`pai-protocol` commit `4a2acec`). The protocol's specification is the authority; this guide explains how to meet it with the SDKs in this repository. The design behind it is in [DESIGN-devices.md](DESIGN-devices.md). A Chinese version is in [INTEGRATING.zh-CN.md](INTEGRATING.zh-CN.md).
+It follows PAI Protocol 0.1 (`pai-protocol` commit `ef1f52b`). The protocol's specification is the authority; this guide explains how to meet it with the SDKs in this repository. The design behind it is in [DESIGN-devices.md](DESIGN-devices.md). A Chinese version is in [INTEGRATING.zh-CN.md](INTEGRATING.zh-CN.md).
 
 **Where things stand.** There are three SDKs: TypeScript and Python, for a service that runs on a server, and Dart, for Flutter apps. The Dart SDK has not yet been run inside an app on a phone. There is no SDK yet for native phone apps (Kotlin, Swift) or microcontrollers, and nobody operates a public relay yet. Today you can build and test an integration end to end on your own machines; you cannot ship it to users.
 

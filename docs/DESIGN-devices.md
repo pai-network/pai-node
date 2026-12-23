@@ -2,7 +2,7 @@
 
 **What this is:** the design for how AI products connect to a PAI home node, as it stands now. It was proposed on 2026-11-20, accepted by the project owner the same day, and has since been built in part. Where the build or the spec changed the proposal, this document was changed with it: it describes what is, not what was first suggested.
 
-**Follows:** PAI Protocol 0.1, `pai-protocol` commit `4a2acec`. A section number written with § refers to `spec/pai-spec-0.1.md`. This document's own sections are called "section 3" and so on. The spec is the authority. Where this document and the spec disagree, the spec is right and this document has a mistake.
+**Follows:** PAI Protocol 0.1, `pai-protocol` commit `ef1f52b`. A section number written with § refers to `spec/pai-spec-0.1.md`. This document's own sections are called "section 3" and so on. The spec is the authority. Where this document and the spec disagree, the spec is right and this document has a mistake.
 
 **Related:** [`INTEGRATING.md`](INTEGRATING.md) is the guide for makers. [`SPEC-QUESTIONS.md`](../SPEC-QUESTIONS.md) section H holds the questions this work raised for the spec, and their status; section I holds those found while following commit `4a2acec`.
 
@@ -175,7 +175,7 @@ A cloud that serves many users keeps one state per user. Every pairing generates
 | 5 | Run-through of classes A, D and E | Done |
 | 6 | Python SDK | Done |
 | 7 | First real product: a maker's gateway pairs as a cloud | Not started. It changes another project and needs that project's go-ahead. |
-| 8 | A public relay | Not started. Decided on 2026-11-24: PAI runs it in its own AWS account at `relay.painetwork.net`. Not deployed yet. |
+| 8 | A public relay | Not started. Decided on 2026-11-24: PAI runs it at `relay.painetwork.net`, on AWS. Not deployed yet. |
 | 9 | Phone SDKs (Dart first) | Dart done, not yet run on a phone. Kotlin and Swift not started. |
 | 10 | Device bridge for a second computer | Not started |
 | 11 | C SDK | Waits on H14 |
@@ -191,7 +191,7 @@ These are also in the README, with the spec questions they belong to.
 - The relay cannot be changed while devices are paired, because the device `key_update` exchange is not built (§8.7).
 - A device that was removed still knows the node's inbox. What it sends is dropped (H26).
 - Pairing protects against a relay, not against someone who sees the code: whoever scans first can send the request, and the owner sees only what the device says about itself. The spec has this as an open question.
-- No public relay exists. A node set up without a relay names a placeholder address. Until a default relay exists, a pairing by code has to be given the relay's address (H18).
+- No public relay exists. A node set up without a relay names `relay.painetwork.net`, which is not in service yet. Until a default relay exists, a pairing by code has to be given the relay's address (H18).
 
 ## 10. Decisions
 
@@ -199,4 +199,4 @@ Taken by the project owner on 2026-11-20: the three placements with the cloud as
 
 Settled by protocol commit `4a2acec` on 2026-11-23: saving without saying so on devices (section 3.3, H13).
 
-Open with the project owner: who operates the default relay, on which host and domain.
+Decided on 2026-11-24: PAI operates the default relay, at `relay.painetwork.net`. Open: its deployment (row 8 above).

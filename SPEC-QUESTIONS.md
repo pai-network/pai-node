@@ -1,12 +1,12 @@
 # Questions for the PAI Protocol 0.1 spec
 
-Found while building this node against `pai-protocol` commit `a572425` (spec v0.1 draft, 2026-11-18). Commit `3c19fa9` (2026-11-20) settled A1, D1, F1, F2 and F3; those items are kept below, marked **Resolved**, with what changed in the node. Commit `b60ffbf` (2026-11-20) answered most of section H. The node now follows commit `4a2acec` (2026-11-23), which settled more items in sections A to H; the table below and the one in section H say which. Section I holds what was found while following that commit.
+Found while building this node against `pai-protocol` commit `a572425` (spec v0.1 draft, 2026-11-18). Commit `3c19fa9` (2026-11-20) settled A1, D1, F1, F2 and F3; those items are kept below, marked **Resolved**, with what changed in the node. Commit `b60ffbf` (2026-11-20) answered most of section H. The node now follows commit `ef1f52b`. The last commit that changed what the spec says about these items is `4a2acec` (2026-11-23), which settled more items in sections A to H; the table below and the one in section H say which. Section I holds what was found while following that commit.
 
 Each item says what the spec says, why it is a problem, what this node does today (always the most conservative reading we could find), and what would settle it. Nothing in the protocol repo was changed. Section numbers refer to `spec/pai-spec-0.1.md`. Section H was added on 2026-11-20 from the design of the device side, and extended while that side was built: its status table says where each item stands. Section I was added on 2026-11-24.
 
 Items marked **(blocks interop)** change what another implementation would put on the wire or in a file. All six are now settled in the spec; D2 was the last, in `4a2acec`. The rest are behavior a second implementation could reasonably do differently.
 
-**Sections A to G after protocol commit `4a2acec`.** The items below are kept as they were written. Where the text of an item and this table differ, the table says what the spec says now and what the node does now.
+**Sections A to G after protocol commit `4a2acec`.** This still holds at `ef1f52b`, which the node follows: the commits in between changed only the `_meta` key in §11.1, now `net.painetwork/protocol`, which the node announces. The items below are kept as they were written. Where the text of an item and this table differ, the table says what the spec says now and what the node does now.
 
 | Item | What the spec now says, and the code does |
 |---|---|
@@ -20,7 +20,9 @@ Items marked **(blocks interop)** change what another implementation would put o
 | C11 | "Always", "never" and the like are a signal only in clauses that tell someone what to do (§9.3). |
 | C15 | When the summary does not fit, whole lines are left out, lowest in the order first, and `more` is then true (§5.3). |
 | C16 | `x` is not a core category; `memory_categories` lists the core categories only (§4.2, §5.8). |
-| C17 | `devices_notified` counts the devices that may hold a copy, and `message` says the memory is being removed from them: "Forgotten. Removing it from 3 devices." (§5.7). |
+| C17 | Settled in part. `devices_notified` counts the devices that may hold a copy, and `message` says the memory is being removed from them: "Forgotten. Removing it from 3 devices." (§5.7). Still open: whether `observed_at` is required in the owner view (§3.1), and whether tier 2 of the profile includes paths below `schedule.today` (§5.3). |
+| D3 | Settled. §12.2, Portability, lists the fields that must be the same: `category`, `key`, `content`, `value`, `lang`, `valid_until`, `confidence`, `observed_at`, `sensitivity` and `confirmed`; ids and sources are new. This is what the node does. |
+| F10 | Settled. §10.3, `settings`: the settings that describe the user's node go into a backup; those that describe the machine, such as the backup folder, are left out. This is what the node does. |
 | D2 | For a trusted import, check 4 only sets the sensitivity. An item with no quarantine reason and no conflict is accepted with `owner_rule`; `sensitive_content` no longer makes it wait (§9.5, §10.2). |
 | D5 | The import source name keeps the innermost original name, so prefixes do not stack. A name over 64 characters is cut to 63 and "…" (§10.2). |
 | D6 | A reader may refuse an `opslimit` above 10 or a `memlimit` above 1 GiB (§10.1). The node refuses both. |
@@ -197,7 +199,7 @@ Already open in OPEN-QUESTIONS ("Content classifier"). Two things the corpus cou
 - `x` is in the §4.2 table but is not a core category, and `x.<maker>.*` is not a valid path either. This node returns the 12 core categories only.
 - Category descriptions and slot example sentences exist only in the spec's Markdown tables. This node parses §4.2 and §4.6 at build time. A machine-readable `schemas/taxonomy.json` in the protocol repo would remove that.
 
-### C17. Small things
+### C17. Small things **(the second point is resolved; the other two are open)**
 - `observed_at` is "required: no" in §3.1, but the node always sets it; it could be required in the owner view.
 - §5.7 `devices_notified` is 0 on a node with no paired devices; the example in §5.10 shows 3.
 - §5.3 tier 2 "unexpired `schedule.today` memories": this node includes paths below `schedule.today`.
@@ -216,7 +218,7 @@ Already open in OPEN-QUESTIONS ("Content classifier"). Two things the corpus cou
 - **Problem:** if "any other reason" includes `high_sensitivity` and `restricted_category`, every `place`, `relationship`, `health`, `finance` and `identity` memory waits, and approving it sets `confirmed: true`, so a round trip cannot give "the same memories" (§12.2).
 - **This node:** marking an import trusted is the owner's standing approval for it. High and restricted items are accepted with reason `owner_rule`. Conflicts (`conflict`, `confirmed_memory`) and content the classifier rates above the sensitivity recorded in the file (`sensitive_content`) still wait. The recorded `sensitivity` is kept as a floor.
 
-### D3. What "the same memories" means after export and import
+### D3. What "the same memories" means after export and import **(Resolved: §12.2 lists the fields)**
 - **Spec:** §12.2 "Exporting and then importing gives the same memories." §10.2 makes each one a new proposal from an `import` source, and §3.2 never reuses ids.
 - **This node:** the same `category`, `key`, `content`, `value`, `lang`, `valid_until`, `confidence`, `observed_at`, `sensitivity` and `confirmed`. New: `id`, `version` (1), `source`, `created_at`, `updated_at`. `derived_from` is re-pointed at the new ids of memories in the same file and otherwise dropped.
 
@@ -299,7 +301,7 @@ Already open in OPEN-QUESTIONS ("Content classifier"). Two things the corpus cou
 - **Spec:** Crockford base32, no check character.
 - **This node:** accepts any case, spaces or hyphens, and Crockford's look-alikes (O as 0, I and L as 1). A typo is only caught against a node (`recovery verify`) or a backup's fingerprint.
 
-### F10. Which settings belong in a backup
+### F10. Which settings belong in a backup **(Resolved: §10.3, `settings`)**
 - **Spec:** "the node's settings".
 - **This node:** leaves out what describes the machine rather than the user's node: the backup folder and the times of the last backup and housekeeping run.
 

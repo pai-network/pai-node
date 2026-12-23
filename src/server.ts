@@ -10,7 +10,7 @@ import { PROTOCOL_VERSION, TOOL_NAMES, toolDefinitions, type ToolName } from './
 
 export const NODE_VERSION = '0.1.0';
 
-/** `_meta` key announcing PAI support (spec 11.1). The spec's placeholder namespace until PAI's domain is fixed. */
+/** `_meta` key announcing PAI support (spec 11.1): the reverse-DNS form of painetwork.net, the domain PAI controls. */
 export const PAI_META_KEY = 'net.painetwork/protocol';
 /**
  * Conformance profiles this node implements. Empty on purpose: the Core
