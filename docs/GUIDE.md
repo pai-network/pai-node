@@ -51,7 +51,7 @@ The desktop app and the browser interface show the same pages. This guide calls 
 
 ### Option 1: the desktop app (recommended)
 
-The app is for Macs with Apple silicon. It is signed with a Developer ID and notarized by Apple, so macOS does not block it. The first time you open it, macOS asks once whether to open an app downloaded from the internet: choose "Open". Where to download it is not settled yet; until then the file is the disk image `PAI-0.1.0-mac-arm64.dmg` that the build writes to `desktop/build/out/`.
+The app is for Macs with Apple silicon. It is signed with a Developer ID and notarized by Apple, so macOS does not block it. The first time you open it, macOS asks once whether to open an app downloaded from the internet: choose "Open". Download the disk image, a file named like `PAI-0.1.0-mac-arm64.dmg`, from the [Releases page](https://github.com/pai-network/pai-node/releases).
 
 1. Open the disk image and drag PAI onto the Applications folder beside it. Then open PAI from Applications.
 2. If you opened the app from somewhere else, it asks on first start whether to move to the Applications folder. **Choose "Move to Applications".** Assistants remember where the app is; if it moves later, they lose the node.
@@ -65,7 +65,17 @@ The app does not update itself. Once a day, while it is open, it asks GitHub whe
 
 Apart from the relay that devices go through (section 17), that question is the only thing the app sends anywhere by itself. It carries nothing about you or your node: no name, no identity, not even which version you run. GitHub sees the internet address it came from, as it does when you download the app. To turn it off, start the app or `pai-node ui` with `PAI_NO_UPDATE_CHECK=1` set.
 
-### Option 2: from source
+### Option 2: the npm package
+
+For the command line and the browser interface, on a Mac, Windows or Linux computer with Node.js 24 or later:
+
+```bash
+npm install -g pai-node
+```
+
+Then open the browser interface with `pai-node ui`. Where this guide writes `node dist/cli.js`, write `pai-node`. To get a new version later, run the same command again.
+
+### Option 3: from source
 
 You need Node.js 24 or later.
 
@@ -596,7 +606,7 @@ Quit the app and every AI client, and delete the node's folder (`~/.pai-node` by
 - **Changing the relay while devices are paired:** refused. Remove the devices, change the relay, and pair them again.
 - **Assistants on a second computer:** they cannot connect to the node on this one yet.
 - **AI on the web or on a phone**: it cannot reach the node on your computer until the node supports remote connections.
-- **A full release**: the desktop app is signed and notarized for Macs with Apple silicon, but there is no place to download it from yet, no automatic update (the app only tells you that a new version exists, section 2), and no build for Intel Macs, Windows or Linux.
+- **Other computers, and updating by itself**: the desktop app is for Macs with Apple silicon. There is no automatic update (the app only tells you that a new version exists, section 2), and no app for Intel Macs, Windows or Linux: use the npm package there (section 2).
 - **Export, and importing a PAI export, in the interface**: command line only. The same goes for replacing the node's own keys.
 - **Replacing the recovery key**: not possible; the protocol does not define it yet either.
 - **Importing an assistant's chat history**: only memory lists can be imported (section 12), not conversations. Categories are suggested by word rules, not by a model, so check them.

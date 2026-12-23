@@ -17,23 +17,31 @@ It implements most of the **Core node** profile of [PAI Protocol 0.1](https://gi
 - Devices and maker clouds pair by QR code or by a typed code, and exchange sealed, signed messages with the node through a relay that sees only ciphertext. Forgetting reaches them, and the node shows, for each device, how many deletions it has not confirmed yet, and for each removed device whether it confirmed deleting everything.
 - An owner command line for everything the protocol gives only to the owner.
 
-**Status:** pre-release. License: Apache-2.0.
+**Status:** 0.1, the first public release, for testing. License: Apache-2.0. Changes are in [CHANGELOG.md](CHANGELOG.md).
 
 **Using it:** the step-by-step guide for owners is [docs/GUIDE.md](docs/GUIDE.md) ([中文](docs/GUIDE.zh-CN.md)). This README is the technical overview.
 
 ## Quickstart (about five minutes)
 
-You need Node.js 24 or later. There are no native dependencies to compile.
+**1. Install**, one of three ways:
 
-**1. Build**
+- **The Mac app** (Apple silicon): download the disk image from [Releases](https://github.com/pai-network/pai-node/releases) and drag PAI to Applications. It needs nothing else, and the rest of this quickstart happens in its window; the [guide](docs/GUIDE.md) walks through it.
+- **The npm package**, on any system with Node.js 24 or later:
 
-```bash
-git clone https://github.com/pai-network/pai-node.git && cd pai-node
-```
+  ```bash
+  npm install -g pai-node
+  ```
 
-```bash
-npm install && npm run build
-```
+  This gives you the `pai-node` command. In every command below, write `pai-node` where it says `node dist/cli.js`.
+- **From source**, with Node.js 24 or later. There are no native dependencies to compile.
+
+  ```bash
+  git clone https://github.com/pai-network/pai-node.git && cd pai-node
+  ```
+
+  ```bash
+  npm install && npm run build
+  ```
 
 **2. Create your node**
 
@@ -351,7 +359,7 @@ Stated plainly, so nobody assumes otherwise. This node does **not** yet pass Cor
 - **Manual bridge, import side: no model.** Importing another assistant's memory text is built (the Import page, and `bridge import`). The text is split by line and categories are suggested by word rules in English and Chinese; no local model is used, so statements are stored as the assistant wrote them (the request the Import page gives asks for sentences about "the user", but nothing rewrites one that is not), and a paragraph of prose is split only at sentence ends. The classifier that raises health, finance and identity content is the node's baseline one: what it misses is filed by the word rules, and the owner sees every statement before it is accepted. It reads pasted text, and JSON such as the `memories.json` of a Claude data export, whose format is not published and was not checked against a real export. It does not read chat histories (ChatGPT's `conversations.json`, Gemini's `MyActivity.json`): those are conversations, not memories. (§10.4)
 - **Near-duplicate detection** across wording or languages. Only exact repeats are recognised. (§3.4)
 - **In the interface:** exports, importing a PAI export, the bridge text for another assistant, housekeeping and replacing the node's own keys are in the command line only. Setup in the interface has no field for the relay: it takes `PAI_DEFAULT_RELAY` or the placeholder, and the Devices page changes it afterwards. On the Devices page, a forgotten memory's "deleted on n of m devices" is shown per device as a count, not per memory. Outside the desktop app there are no notifications, and the interface is up only while the `pai-node ui` command runs.
-- **Desktop app distribution.** A Developer ID signed, notarized build with a disk image is made by `npm run package` (see "The desktop app" above) and was made and checked on 2026-11-27 for Apple silicon. The built files are not in the repository and are not hosted anywhere yet. There is no automatic update, only the notice that a newer release exists, and no Windows, Linux or Intel Mac build has been made or tried.
+- **Desktop app distribution.** A Developer ID signed, notarized build with a disk image is made by `npm run package` (see "The desktop app" above) and was made and checked on 2026-11-27 for Apple silicon. The built files are not in the repository; each release's disk image is on the [Releases](https://github.com/pai-network/pai-node/releases) page. There is no automatic update, only the notice that a newer release exists, and no Windows, Linux or Intel Mac build has been made or tried.
 - **Windows** is untested. The keychain key store is macOS only.
 
 ## How it works
