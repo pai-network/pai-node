@@ -1,0 +1,41 @@
+# Changelog
+
+What changed in each release of the PAI home node, for people who run it. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). While the version is below 1.0, a minor version may change stored data or the command line; each entry says so when it does.
+
+## [Unreleased]
+
+Everything below ships as 0.1.0, the first release. It implements [PAI Protocol 0.1](https://github.com/pai-network/pai-protocol).
+
+### The node
+
+- A home node on your own computer that holds memories about you in one encrypted file. No account, and no PAI server holds your memory.
+- An MCP server that AI clients start by themselves. Tested with Claude Code and Codex.
+- Six memory tools for assistants: list categories, search, read the profile, get one memory, propose, forget.
+- Grants per assistant: which categories it may read, propose to or forget in, and up to which sensitivity. Health, finance and identity are never covered by a wildcard.
+- Write checks on every proposal. Instructions aimed at an AI, secrets and payment details are quarantined. Content that reads as health, finance or identity information waits for you, whatever category it was filed under. So does a proposal that conflicts with another source or would replace a memory you confirmed.
+- A full history for each memory, an audit log, and forgetting that erases the content and leaves only a marker.
+
+### For the owner
+
+- An interface in the browser (`pai-node ui`) and a desktop app for Macs with Apple silicon, signed and notarized, with a menu bar item and notifications. English and Chinese.
+- A recovery key, shown once at setup, and encrypted backups to a folder you choose, daily. Restoring on a new computer shows what it will do before it does it.
+- Key storage in the macOS Keychain, in a file, or under a passphrase.
+- Export and import in the PAI format, and a text you can hand to an assistant that has no connection to the node.
+- **Import from another assistant**: paste what ChatGPT, Claude, Gemini or any other assistant remembers about you. The node splits it into statements, suggests a category for each, and stores only what you accept.
+- A notice on the Overview page when a newer release exists. The node asks GitHub once a day while the interface runs, and sends nothing about you; `PAI_NO_UPDATE_CHECK=1` turns it off.
+- Ready-made MCP settings for Claude Desktop, Claude Code, Codex and Cursor in [`examples/`](examples/).
+
+### Devices
+
+- Pairing AI hardware and maker clouds through a relay, by QR code or typed code, with sealed messages the relay cannot read; a reference relay; device SDKs in TypeScript, Python and Dart that behave identically.
+- This part runs end to end with simulated devices. PAI's default relay is not in service yet, so the interface leaves the Devices page out unless the node names a relay of your own.
+
+### Not in this release
+
+- Builds for Intel Macs, Windows or Linux. Run from source there.
+- Automatic updates.
+- Assistants on a second computer, on the web or on a phone.
+- Importing chat histories: only memory lists can be imported.
+- Search by meaning: search matches words.
+
+The README's "What is not implemented" section has the full list.
