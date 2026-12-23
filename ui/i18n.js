@@ -235,6 +235,9 @@ export const STRINGS = {
     'locked.passphrase': 'Passphrase',
     'locked.unlock': 'Unlock',
 
+    'update.title': 'Version {version} is available',
+    'update.text': 'This is version {current}. The node does not update itself: download the new version and install it over this one. Your memory stays where it is.',
+    'update.go': 'Open the download page',
     'overview.title': 'Your memory',
     'overview.identity': 'Identity {id}',
     'overview.noidentity': 'This node has no recovery key yet. Run "pai-node recovery setup" in a terminal.',
@@ -682,6 +685,9 @@ export const STRINGS = {
     'locked.passphrase': '口令',
     'locked.unlock': '解锁',
 
+    'update.title': '有新版本 {version}',
+    'update.text': '现在运行的是 {current}。节点不会自己更新：下载新版本，装在原来的位置上就行，记忆原样保留。',
+    'update.go': '打开下载页',
     'overview.title': '你的记忆',
     'overview.identity': '身份 {id}',
     'overview.noidentity': '这个节点还没有恢复密钥。请在终端运行“pai-node recovery setup”。',

@@ -59,6 +59,12 @@ The app is for Macs with Apple silicon. It is signed with a Developer ID and not
 
 The menu bar item's menu has "Open at login". Turn it on so the daily backup is not missed.
 
+### New versions
+
+The app does not update itself. Once a day, while it is open, it asks GitHub whether a newer version has been released, and if so the Overview page says "Version … is available" with a link to the download page. Install the new version over the old one; your memory stays where it is.
+
+Apart from the relay that devices go through (section 17), that question is the only thing the app sends anywhere by itself. It carries nothing about you or your node: no name, no identity, not even which version you run. GitHub sees the internet address it came from, as it does when you download the app. To turn it off, start the app or `pai-node ui` with `PAI_NO_UPDATE_CHECK=1` set.
+
 ### Option 2: from source
 
 You need Node.js 24 or later.
@@ -590,7 +596,7 @@ Quit the app and every AI client, and delete the node's folder (`~/.pai-node` by
 - **Changing the relay while devices are paired:** refused. Remove the devices, change the relay, and pair them again.
 - **Assistants on a second computer:** they cannot connect to the node on this one yet.
 - **AI on the web or on a phone**: it cannot reach the node on your computer until the node supports remote connections.
-- **A full release**: the desktop app is signed and notarized for Macs with Apple silicon, but there is no place to download it from yet, no automatic update, and no build for Intel Macs, Windows or Linux.
+- **A full release**: the desktop app is signed and notarized for Macs with Apple silicon, but there is no place to download it from yet, no automatic update (the app only tells you that a new version exists, section 2), and no build for Intel Macs, Windows or Linux.
 - **Export, and importing a PAI export, in the interface**: command line only. The same goes for replacing the node's own keys.
 - **Replacing the recovery key**: not possible; the protocol does not define it yet either.
 - **Importing an assistant's chat history**: only memory lists can be imported (section 12), not conversations. Categories are suggested by word rules, not by a model, so check them.

@@ -5,7 +5,7 @@
 // (loopback only, per-start token) and shows it in a window whose page gets no Node access.
 // It is also the Node runtime for the MCP server: the launch configuration an assistant gets
 // points at this app's own binary, so the owner installs nothing else.
-import { app, BrowserWindow, dialog, Menu, nativeImage, Notification, session, Tray } from 'electron';
+import { app, BrowserWindow, dialog, Menu, nativeImage, Notification, session, shell, Tray } from 'electron';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,6 +16,7 @@ const nodeRoot = existsSync(fileURLToPath(new URL('./node/dist/ui.js', import.me
 const { startUi } = await import(new URL('dist/ui.js', nodeRoot).href);
 const { resolveHome } = await import(new URL('dist/keystore.js', nodeRoot).href);
 const { NODE_VERSION } = await import(new URL('dist/server.js', nodeRoot).href);
+const { RELEASES_PAGE } = await import(new URL('dist/update.js', nodeRoot).href);
 
 /**
  * For tests: set PAI_DESKTOP_SELFTEST to a folder and the app starts with its window hidden, runs
@@ -117,7 +118,12 @@ function createWindow() {
     // The page is the node's own interface, but it shows text that assistants wrote: it gets no Node access at all.
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, spellcheck: false, devTools: !app.isPackaged },
   });
-  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  // No page opens a window here. One link leaves the app: the download page of a newer version, which goes to the
+  // owner's browser. Nothing else does, whatever a memory's text says.
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (url === RELEASES_PAGE || url.startsWith(`${RELEASES_PAGE}/`)) void shell.openExternal(url);
+    return { action: 'deny' };
+  });
   const stayHere = (event, url) => {
     let origin;
     try { origin = new URL(url).origin; } catch { origin = ''; }
@@ -244,7 +250,7 @@ if (!app.requestSingleInstanceLock() && !selfTest) {
     const allowed = (permission) => permission === 'clipboard-sanitized-write';
     session.defaultSession.setPermissionRequestHandler((_contents, permission, callback) => callback(allowed(permission)));
     session.defaultSession.setPermissionCheckHandler((_contents, permission) => allowed(permission));
-    ui = await startUi({ home: resolveHome(), port: 0, serverCommand: serverCommand(), version: NODE_VERSION, log: (line) => console.error(`pai: ${line}`) });
+    ui = await startUi({ home: resolveHome(), port: 0, serverCommand: serverCommand(), version: NODE_VERSION, checkUpdates: true, log: (line) => console.error(`pai: ${line}`) });
     appMenu();
     createTray();
     await createWindow();

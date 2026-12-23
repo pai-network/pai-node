@@ -33,6 +33,7 @@ import type { Action, Memory } from './model.ts';
 import type { ProposalInput } from './node.ts';
 import { GRANT_NOTICE, type GrantInput, MOVED_NOTICE, type Owner, OwnerError, PRESETS, RECOVERY_NOTICE } from './owner.ts';
 import { protocolSource, taxonomyFile } from './protocol.ts';
+import { checkForUpdate, knownUpdate } from './update.ts';
 import { type AutoAccept, type Sensitivity } from './taxonomy.ts';
 
 export const DEFAULT_UI_PORT = 4724;
@@ -64,6 +65,13 @@ export interface UiOptions {
   serverCommand: ServerCommand;
   version: string;
   log?: (line: string) => void;
+  /**
+   * Ask GitHub, at most once a day, whether a newer release exists, and tell the owner on the Overview
+   * page (update.ts). Off unless the caller turns it on: the command line and the desktop app do.
+   */
+  checkUpdates?: boolean;
+  /** For tests: stands in for the network in that check. */
+  fetch?: typeof fetch;
 }
 
 export interface RunningUi {
@@ -191,6 +199,9 @@ export async function startUi(opts: UiOptions): Promise<RunningUi> {
   const home = opts.home;
   const log = opts.log ?? (() => undefined);
   const token = b64u(randomBytes(32));
+  const updates = { home, current: opts.version, env, ...(opts.fetch && { fetch: opts.fetch }) };
+  // Not awaited: the interface opens at once, and the notice appears when the answer is in.
+  if (opts.checkUpdates === true) void checkForUpdate(updates);
   const assets = new Map<string, { bytes: Buffer; type: string }>();
   for (const [path, { file, type }] of Object.entries(STATIC_FILES)) {
     assets.set(path, { bytes: readFileSync(fileURLToPath(new URL(`../ui/${file}`, import.meta.url))), type });
@@ -391,6 +402,8 @@ export async function startUi(opts: UiOptions): Promise<RunningUi> {
         home,
         platform: platform(),
         default_key_store: defaultKeyStore(),
+        // A newer release, if the daily check found one (update.ts). Read from what the check stored: no request is made here.
+        ...(opts.checkUpdates === true && knownUpdate(updates) && { update: knownUpdate(updates) }),
         // Whether the page offers Devices at all (see devicesPage).
         ...(s.state === 'ready' && { devices_page: devicesPage(s.n.owner) }),
         // Set once this node found that another node has replaced it. The page then says so on every view.

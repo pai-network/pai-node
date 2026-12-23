@@ -503,7 +503,7 @@ async function main(): Promise<void> {
       port = Number(flags.port);
       if (!Number.isInteger(port) || port < 0 || port > 65535) throw new UsageError('--port must be a port number.');
     }
-    const ui = await startUi({ home, port, serverCommand: serverCommand(), version: NODE_VERSION, log: (line) => err(`pai-node: ${line}`) });
+    const ui = await startUi({ home, port, serverCommand: serverCommand(), version: NODE_VERSION, checkUpdates: true, log: (line) => err(`pai-node: ${line}`) });
     out(`pai-node ${NODE_VERSION}: the interface is at`);
     out();
     out(`    ${ui.url}`);

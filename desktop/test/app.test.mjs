@@ -17,7 +17,7 @@ const packaged = process.env.PAI_DESKTOP_APP;
 
 function runApp(home, { ms = 1500, during } = {}) {
   const out = mkdtempSync(join(tmpdir(), 'pai-desktop-'));
-  const child = spawn(packaged ?? electron, packaged ? [] : [desktop], { env: { PATH: process.env.PATH, HOME: process.env.HOME, PAI_NODE_HOME: home, PAI_DESKTOP_SELFTEST: out, PAI_DESKTOP_SELFTEST_MS: String(ms) }, stdio: ['ignore', 'ignore', 'pipe'] });
+  const child = spawn(packaged ?? electron, packaged ? [] : [desktop], { env: { PATH: process.env.PATH, HOME: process.env.HOME, PAI_NO_UPDATE_CHECK: '1', PAI_NODE_HOME: home, PAI_DESKTOP_SELFTEST: out, PAI_DESKTOP_SELFTEST_MS: String(ms) }, stdio: ['ignore', 'ignore', 'pipe'] });
   let stderr = '';
   child.stderr.on('data', (c) => { stderr += c; });
   return new Promise((resolve, reject) => {

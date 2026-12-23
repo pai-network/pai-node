@@ -204,6 +204,22 @@ describe('the interface: the owner\'s tasks', () => {
     assert.equal((await client(other).get('/api/state')).devices_page, true);
   });
 
+  it('tells the owner about a newer release only when the check is on, and asks nobody otherwise', async () => {
+    let asked = 0;
+    const answer = (async () => { asked++; return new Response(JSON.stringify({ tag_name: 'v99.0.0', html_url: 'https://github.com/pai-network/pai-node/releases/tag/v99.0.0' }), { status: 200 }); }) as unknown as typeof fetch;
+    const home = tempHome();
+    const off = await startUi({ home, port: 0, env: { ...OFFLINE, PATH: '' }, serverCommand: { command: 'node', args: ['cli.js', 'serve'] }, version: '0.1.0', fetch: answer });
+    running.push(off);
+    assert.equal((await client(off).get('/api/state')).update, undefined);
+    assert.equal(asked, 0);
+    const on = await startUi({ home: tempHome(), port: 0, env: { ...OFFLINE, PATH: '' }, serverCommand: { command: 'node', args: ['cli.js', 'serve'] }, version: '0.1.0', fetch: answer, checkUpdates: true });
+    running.push(on);
+    let state = await client(on).get('/api/state');
+    for (let i = 0; i < 50 && !state.update; i++) { await new Promise((r) => setTimeout(r, 20)); state = await client(on).get('/api/state'); }
+    assert.deepEqual(state.update, { version: '99.0.0', url: 'https://github.com/pai-network/pai-node/releases/tag/v99.0.0' });
+    assert.equal(asked, 1);
+  });
+
   it('sets up a node and shows the recovery key once', async () => {
     const ui = await start();
     const { get, post, refused } = client(ui);
@@ -553,7 +569,7 @@ describe('the interface: the owner\'s tasks', () => {
 describe('pai-node ui', () => {
   it('prints the address and serves the interface until it is stopped', async () => {
     const home = tempHome();
-    const child = spawn(process.execPath, [CLI, '--home', home, 'ui', '--port', '0', '--no-open'], { env: { PATH: process.env.PATH ?? '', ...OFFLINE }, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(process.execPath, [CLI, '--home', home, 'ui', '--port', '0', '--no-open'], { env: { PATH: process.env.PATH ?? '', ...OFFLINE, PAI_NO_UPDATE_CHECK: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
     try {
       const url = await new Promise<string>((resolve, reject) => {
         let seen = '';
