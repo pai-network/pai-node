@@ -83,7 +83,7 @@ The command shows the grants, asks you to confirm, then prints a **client key** 
 
 **4. Connect your MCP client**
 
-Paste that `pai` entry into your client's MCP server configuration and restart the client. For clients configured from a command line, the same three parts apply: the command `node /path/to/pai-node/dist/cli.js serve`, and the two environment variables.
+Paste that `pai` entry into your client's MCP server configuration and restart the client. [examples/](examples/) has the full file for Claude Desktop, Claude Code, Codex and Cursor. For clients configured from a command line, the same three parts apply: the command `node /path/to/pai-node/dist/cli.js serve`, and the two environment variables.
 
 The server starts with that one command. It speaks MCP over stdio, so you do not run it yourself: the client launches it.
 

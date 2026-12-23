@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "pai": {
+      "command": "/Applications/PAI.app/Contents/MacOS/PAI",
+      "args": ["/Applications/PAI.app/Contents/Resources/app/node/dist/cli.js", "serve"],
+      "env": {
+        "ELECTRON_RUN_AS_NODE": "1",
+        "PAI_CLIENT_KEY": "paik_REPLACE_WITH_YOUR_CLIENT_KEY",
+        "PAI_NODE_HOME": "/Users/you/.pai-node"
+      }
+    }
+  }
+}
