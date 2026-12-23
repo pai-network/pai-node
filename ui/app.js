@@ -895,7 +895,7 @@ function addAgentDialog() {
       field(t('agents.new.name'), name),
       field(t('agents.new.preset'), h('div', { class: 'stack' }, choices)),
       summary,
-      h('p', { class: 'notice' }, meta.notices.grant),
+      h('p', { class: 'notice' }, t('grant.notice')),
     ),
     actions: [{
       label: t('agents.new.go'),
@@ -952,7 +952,7 @@ function addGrantDialog(agent) {
       h('div', { class: 'row' }, field(t('grant.max'), max), field(t('grant.auto'), auto), field(t('grant.expires'), expires)),
       summary,
       warnings,
-      h('p', { class: 'notice' }, meta.notices.grant),
+      h('p', { class: 'notice' }, t('grant.notice')),
     ),
     actions: [{ label: t('grant.go'), kind: 'primary', run: async () => { await post('/api/grants/add', { agent: agent.id, grant: read() }); await renderView(); return true; } }],
   });

@@ -218,6 +218,7 @@ In every client the idea is the same: add the `pai` entry to the client's MCP se
 
   `codex mcp list` should then show `pai` as enabled.
 - **Cursor**: add the `pai` entry to `mcpServers` in `~/.cursor/mcp.json`.
+- The folder [examples/](../examples/) in the repository has each of these as a complete file.
 - **Other clients**: look for "MCP servers" or "tools". They need three things: the command, its arguments, and the environment variables.
 
 **Do not put a configuration with a key into a file that is committed to a repository or shared with others.**
@@ -323,7 +324,7 @@ Open the Memories page.
 
 - **Find**: the search box filters by content, category and source; the menu next to it filters by top-level category.
 - **Details**: click a memory to see its category, sensitivity, source, times, structured value and history.
-- **Mark as confirmed**: tells the node this one is right. An assistant then cannot change it without asking.
+- **Mark as confirmed**: tells the node this one is right. An assistant then cannot replace it without asking you. The mark does not cover forgetting: the assistant that wrote the memory, or one you allowed to forget in that category, can still remove it.
 - **Forget**: erases the memory and its whole history. **This cannot be undone.** The node keeps only a marker without content (the protocol uses it to tell paired devices to delete their copy). If devices hold a copy, the page says "Forgotten. Removing it from 2 device(s)."; the Devices page shows, for each device, how many deletions it has not confirmed yet. The same fact can be saved again later, as a new memory. The bottom of the page says how many have been forgotten.
 - **Derived from something you forgot**: a memory can say that it was inferred from another one. Forgetting the first does not forget the second. When there are such memories, a card with this title lists them at the top of the page. Open one to forget it too.
 - **Add a memory**: write one yourself.
