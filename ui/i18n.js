@@ -236,7 +236,7 @@ export const STRINGS = {
     'locked.unlock': 'Unlock',
 
     'update.title': 'Version {version} is available',
-    'update.text': 'This is version {current}. The node does not update itself: download the new version and install it over this one. Your memory stays where it is.',
+    'update.text': 'This is version {current}. The node does not update itself: download the new version and install it over this one, or, if you installed with npm, run “npm install -g pai-node” again. Your memory stays where it is.',
     'update.go': 'Open the download page',
     'overview.title': 'Your memory',
     'overview.identity': 'Identity {id}',
@@ -686,7 +686,7 @@ export const STRINGS = {
     'locked.unlock': '解锁',
 
     'update.title': '有新版本 {version}',
-    'update.text': '现在运行的是 {current}。节点不会自己更新：下载新版本，装在原来的位置上就行，记忆原样保留。',
+    'update.text': '现在运行的是 {current}。节点不会自己更新：下载新版本，装在原来的位置上就行；用 npm 装的，再运行一次“npm install -g pai-node”。记忆原样保留。',
     'update.go': '打开下载页',
     'overview.title': '你的记忆',
     'overview.identity': '身份 {id}',

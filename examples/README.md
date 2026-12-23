@@ -20,9 +20,9 @@ Two values are yours to fill in:
 
 If the client already has other MCP servers, add the `pai` entry next to them instead of replacing the file. Then quit the client completely and open it again.
 
-## If you run the node from source
+## If you installed with npm, or run from source
 
-The files assume the Mac app in `/Applications`. When you run the node from a clone of this repository, change two lines and drop `ELECTRON_RUN_AS_NODE`:
+The files assume the Mac app in `/Applications`. With the npm package or a clone of this repository, change two lines and drop `ELECTRON_RUN_AS_NODE`:
 
 ```json
 "command": "/path/to/node",
@@ -30,7 +30,7 @@ The files assume the Mac app in `/Applications`. When you run the node from a cl
 "env": { "PAI_CLIENT_KEY": "paik_…", "PAI_NODE_HOME": "/Users/you/.pai-node" }
 ```
 
-`which node` prints the first path. `pai-node agent add` prints all of it with your own paths.
+`which node` prints the first path. `pai-node agent add` prints all of it with your own paths, for the npm package as well.
 
 ## Check that it works
 

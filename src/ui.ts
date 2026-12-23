@@ -37,6 +37,7 @@ import { checkForUpdate, knownUpdate } from './update.ts';
 import { type AutoAccept, type Sensitivity } from './taxonomy.ts';
 
 export const DEFAULT_UI_PORT = 4724;
+const UPDATE_ASK_MS = 6 * 60 * 60 * 1000;
 /** Large enough for the longest text an assistant import takes (IMPORT_LIMITS.textChars), in any script, as JSON. */
 const MAX_BODY_BYTES = 1024 * 1024;
 /** How often the node looks for due backups and for a node that replaced it (spec 10.3). */
@@ -200,8 +201,13 @@ export async function startUi(opts: UiOptions): Promise<RunningUi> {
   const log = opts.log ?? (() => undefined);
   const token = b64u(randomBytes(32));
   const updates = { home, current: opts.version, env, ...(opts.fetch && { fetch: opts.fetch }) };
-  // Not awaited: the interface opens at once, and the notice appears when the answer is in.
-  if (opts.checkUpdates === true) void checkForUpdate(updates);
+  // Not awaited: the interface opens at once. The app often stays open for weeks, so the question is put again
+  // every few hours; checkForUpdate itself sends it at most once a day. The open page learns of the answer
+  // through /api/overview, which it reads every few seconds.
+  const askForUpdate = (): void => { if (opts.checkUpdates === true) void checkForUpdate(updates).catch(() => undefined); };
+  askForUpdate();
+  const updateTimer = setInterval(askForUpdate, UPDATE_ASK_MS);
+  updateTimer.unref();
   const assets = new Map<string, { bytes: Buffer; type: string }>();
   for (const [path, { file, type }] of Object.entries(STATIC_FILES)) {
     assets.set(path, { bytes: readFileSync(fileURLToPath(new URL(`../ui/${file}`, import.meta.url))), type });
@@ -239,7 +245,8 @@ export async function startUi(opts: UiOptions): Promise<RunningUi> {
   function devicesPage(owner: Owner): boolean {
     if (DEFAULT_RELAY_LIVE || env.PAI_SHOW_DEVICES === '1') return true;
     const relay = owner.certificate()?.relay;
-    return (relay !== undefined && relay !== DEFAULT_RELAY) || !new Link(owner).idle();
+    // A node without a relay needs the page to choose one.
+    return relay !== DEFAULT_RELAY || !new Link(owner).idle();
   }
 
   function current(unlockEnv: NodeJS.ProcessEnv = env): State {
@@ -480,6 +487,9 @@ export async function startUi(opts: UiOptions): Promise<RunningUi> {
         backup: { dir: owner.backupDir() ?? null, last: owner.lastBackupAt() ?? null, count: owner.backups().length },
         certificate: { seq: owner.certificate()?.seq ?? null, relay: owner.certificate()?.relay ?? null },
         moved: owner.replaced() !== undefined,
+        // Both can change while the page is open, so the page reads them here as well as in /api/state.
+        devices_page: devicesPage(owner),
+        update: (opts.checkUpdates === true && knownUpdate(updates)) || null,
       };
     },
 
@@ -754,6 +764,7 @@ export async function startUi(opts: UiOptions): Promise<RunningUi> {
     token,
     close: () => new Promise<void>((done) => {
       clearInterval(timer);
+      clearInterval(updateTimer);
       const stopped = worker ? worker.stop() : Promise.resolve();
       worker = undefined;
       void stopped.then(() => server.close(() => {

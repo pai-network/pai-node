@@ -7,7 +7,7 @@
 // request names no user, no node and no version. GitHub sees the address it
 // came from, as it does for a download. PAI_NO_UPDATE_CHECK=1 turns it off.
 
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export const RELEASES_PAGE = 'https://github.com/pai-network/pai-node/releases';
@@ -41,16 +41,32 @@ export function isNewer(candidate: string, current: string): boolean {
   return false;
 }
 
+/**
+ * The link to show: the given address if, once a browser has resolved it, it is still a page under this
+ * repository's releases; otherwise the releases page itself. "…/releases/../../other" is not such a page.
+ */
+export function releaseLink(given: string | undefined): string {
+  if (given === undefined || /[\s"'<>\\%]/.test(given)) return RELEASES_PAGE;
+  let url: URL;
+  try { url = new URL(given); } catch { return RELEASES_PAGE; }
+  const base = new URL(RELEASES_PAGE);
+  if (url.origin !== base.origin || url.username !== '' || url.password !== '' || !url.pathname.startsWith(`${base.pathname}/`)) return RELEASES_PAGE;
+  return url.href;
+}
+
 function readCache(home: string): Cache | undefined {
   try {
-    const c = JSON.parse(readFileSync(join(home, CACHE_FILE), 'utf8')) as Cache;
-    return typeof c.checked_at_ms === 'number' ? c : undefined;
+    const c = JSON.parse(readFileSync(join(home, CACHE_FILE), 'utf8')) as Record<string, unknown> | null;
+    // The file is only a note to self, but it is read as carefully as an answer from outside: a field of the wrong kind is dropped.
+    if (c === null || typeof c !== 'object' || typeof c.checked_at_ms !== 'number' || !Number.isFinite(c.checked_at_ms)) return undefined;
+    return { checked_at_ms: c.checked_at_ms, ...(typeof c.latest === 'string' && { latest: c.latest }), ...(typeof c.url === 'string' && { url: c.url }) };
   } catch { return undefined; }
 }
 
 function writeCache(home: string, cache: Cache): void {
   try {
-    mkdirSync(home, { recursive: true, mode: 0o700 });
+    // Before setup there is no home folder, and this check does not create one.
+    if (!existsSync(home)) return;
     const path = join(home, CACHE_FILE);
     writeFileSync(`${path}.tmp`, JSON.stringify(cache), { mode: 0o600 });
     renameSync(`${path}.tmp`, path);
@@ -60,9 +76,7 @@ function writeCache(home: string, cache: Cache): void {
 function notice(cache: Cache | undefined, current: string): UpdateNotice | undefined {
   if (!cache?.latest || !isNewer(cache.latest, current)) return undefined;
   const [major, minor, patch] = parseVersion(cache.latest)!;
-  // Only an address under this repository's releases is ever shown as a link.
-  const url = cache.url !== undefined && cache.url.startsWith(`${RELEASES_PAGE}/`) && !/[\s"'<>\\]/.test(cache.url) ? cache.url : RELEASES_PAGE;
-  return { version: `${major}.${minor}.${patch}`, url };
+  return { version: `${major}.${minor}.${patch}`, url: releaseLink(cache.url) };
 }
 
 export interface UpdateOptions {

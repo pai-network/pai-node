@@ -17,12 +17,13 @@ Everything below ships as 0.1.0, the first release. It implements [PAI Protocol 
 
 ### For the owner
 
+- Two ways to install: a desktop app for Macs with Apple silicon, and an npm package (`npm install -g pai-node`) for any system with Node.js 24 or later.
 - An interface in the browser (`pai-node ui`) and a desktop app for Macs with Apple silicon, signed and notarized, with a menu bar item and notifications. English and Chinese.
 - A recovery key, shown once at setup, and encrypted backups to a folder you choose, daily. Restoring on a new computer shows what it will do before it does it.
 - Key storage in the macOS Keychain, in a file, or under a passphrase.
 - Export and import in the PAI format, and a text you can hand to an assistant that has no connection to the node.
 - **Import from another assistant**: paste what ChatGPT, Claude, Gemini or any other assistant remembers about you. The node splits it into statements, suggests a category for each, and stores only what you accept.
-- A notice on the Overview page when a newer release exists. The node asks GitHub once a day while the interface runs, and sends nothing about you; `PAI_NO_UPDATE_CHECK=1` turns it off.
+- A notice on the Overview page when a newer release exists. The node asks GitHub at most once a day while the interface runs, and sends nothing about you; `PAI_NO_UPDATE_CHECK=1` turns it off.
 - Ready-made MCP settings for Claude Desktop, Claude Code, Codex and Cursor in [`examples/`](examples/).
 
 ### Devices
@@ -32,7 +33,7 @@ Everything below ships as 0.1.0, the first release. It implements [PAI Protocol 
 
 ### Not in this release
 
-- Builds for Intel Macs, Windows or Linux. Run from source there.
+- A desktop app for Intel Macs, Windows or Linux. Use the npm package there; only macOS has been tested.
 - Automatic updates.
 - Assistants on a second computer, on the web or on a phone.
 - Importing chat histories: only memory lists can be imported.

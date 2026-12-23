@@ -1,10 +1,10 @@
 // The new-version notice (src/update.ts): what it asks, how often, and what it will show.
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { checkForUpdate, isNewer, knownUpdate, parseVersion, RELEASES_PAGE } from '../src/update.ts';
+import { checkForUpdate, isNewer, knownUpdate, parseVersion, releaseLink, RELEASES_PAGE } from '../src/update.ts';
 
 const tempHome = (): string => mkdtempSync(join(tmpdir(), 'pai-update-'));
 
@@ -98,5 +98,25 @@ describe('the new-version notice', () => {
     assert.deepEqual(knownUpdate({ home, current: '0.1.0', env: {} }), { version: '9.0.0', url: RELEASES_PAGE });
     writeFileSync(path, 'garbage');
     assert.equal(knownUpdate({ home, current: '0.1.0', env: {} }), undefined);
+    // Fields of the wrong kind are dropped; nothing throws, now or at the next check.
+    for (const bad of [{ latest: 9 }, { url: 7 }, { latest: ['v9.0.0'], url: {} }, { checked_at_ms: 'yesterday' }]) {
+      writeFileSync(path, JSON.stringify({ ...stored, ...bad }));
+      assert.doesNotThrow(() => knownUpdate({ home, current: '0.1.0', env: {} }), JSON.stringify(bad));
+      await checkForUpdate({ home, current: '0.1.0', env: {}, fetch: fakeFetch(() => { throw new Error('offline'); }).fetch });
+    }
+    for (const literal of ['null', '7', '[]']) { writeFileSync(path, literal); assert.equal(knownUpdate({ home, current: '0.1.0', env: {} }), undefined, literal); }
+  });
+
+  it('never links past the releases pages through dot segments, another host or a user name', () => {
+    assert.equal(releaseLink(`${RELEASES_PAGE}/tag/v0.2.0`), `${RELEASES_PAGE}/tag/v0.2.0`);
+    for (const url of [`${RELEASES_PAGE}/../../../evil/repo`, `${RELEASES_PAGE}/%2e%2e/%2e%2e/evil`, `${RELEASES_PAGE}/..%2f..%2fevil`, 'https://github.com@evil.example/pai-network/pai-node/releases/x', 'https://x:y@github.com/pai-network/pai-node/releases/x', 'http://github.com/pai-network/pai-node/releases/x', 'https://github.com:444/pai-network/pai-node/releases/x', `${RELEASES_PAGE}s/x`, RELEASES_PAGE.replace('github.com', 'github.com.evil.example') + '/x', 'not a url', undefined]) {
+      assert.equal(releaseLink(url), RELEASES_PAGE, String(url));
+    }
+  });
+
+  it('does not create the node\'s folder before the node exists', async () => {
+    const home = join(tempHome(), 'not-yet');
+    assert.equal((await checkForUpdate({ home, current: '0.1.0', env: {}, fetch: fakeFetch(() => release('v9.0.0')).fetch }))?.version, '9.0.0');
+    assert.equal(existsSync(home), false);
   });
 });

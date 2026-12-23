@@ -61,7 +61,7 @@ The menu bar item's menu has "Open at login". Turn it on so the daily backup is 
 
 ### New versions
 
-The app does not update itself. Once a day, while it is open, it asks GitHub whether a newer version has been released, and if so the Overview page says "Version … is available" with a link to the download page. Install the new version over the old one; your memory stays where it is.
+The app does not update itself. While it is open, it asks GitHub at most once a day whether a newer version has been released, and if so the Overview page says "Version … is available" with a link to the download page. Install the new version over the old one; your memory stays where it is.
 
 Apart from the relay that devices go through (section 17), that question is the only thing the app sends anywhere by itself. It carries nothing about you or your node: no name, no identity, not even which version you run. GitHub sees the internet address it came from, as it does when you download the app. To turn it off, start the app or `pai-node ui` with `PAI_NO_UPDATE_CHECK=1` set.
 
@@ -675,6 +675,8 @@ node dist/cli.js init --relay https://relay.example
 ```
 
 **The Devices page appears only when there is something to do on it.** A node on PAI's default relay cannot pair anything while that relay does not exist, so the app leaves the page out of its menu. It shows the page for a node that names a relay of your own, as above, and for a node that already has a device or an invitation. To see it on any node, start the app or `pai-node ui` with `PAI_SHOW_DEVICES=1` set.
+
+On a node that names the default relay, change the relay with `pai-node relay set https://relay.example`; the page then appears.
 
 The Devices page shows "Through …" with the relay's address. "Change relay" next to it asks for the new address and your recovery key. A relay can be changed only while no device is paired.
 

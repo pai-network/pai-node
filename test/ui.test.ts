@@ -189,6 +189,7 @@ describe('the interface: the owner\'s tasks', () => {
     assert.equal((await get('/api/state')).devices_page, DEFAULT_RELAY_LIVE);
     // It hides a page and refuses nothing: the routes answer as before.
     assert.equal((await get('/api/devices')).relay, DEFAULT_RELAY);
+    assert.equal((await get('/api/overview')).devices_page, DEFAULT_RELAY_LIVE);
     // A relay of the owner's own brings the page back.
     await post('/api/devices/relay', { url: 'https://other.pai.test', recovery_key: made.recovery_key });
     assert.equal((await get('/api/state')).devices_page, true);
@@ -210,14 +211,19 @@ describe('the interface: the owner\'s tasks', () => {
     const home = tempHome();
     const off = await startUi({ home, port: 0, env: { ...OFFLINE, PATH: '' }, serverCommand: { command: 'node', args: ['cli.js', 'serve'] }, version: '0.1.0', fetch: answer });
     running.push(off);
+    await client(off).post('/api/setup', { key_store: 'file' });
     assert.equal((await client(off).get('/api/state')).update, undefined);
+    assert.equal((await client(off).get('/api/overview')).update, null);
     assert.equal(asked, 0);
-    const on = await startUi({ home: tempHome(), port: 0, env: { ...OFFLINE, PATH: '' }, serverCommand: { command: 'node', args: ['cli.js', 'serve'] }, version: '0.1.0', fetch: answer, checkUpdates: true });
+    await off.close();
+    const on = await startUi({ home, port: 0, env: { ...OFFLINE, PATH: '' }, serverCommand: { command: 'node', args: ['cli.js', 'serve'] }, version: '0.1.0', fetch: answer, checkUpdates: true });
     running.push(on);
     let state = await client(on).get('/api/state');
     for (let i = 0; i < 50 && !state.update; i++) { await new Promise((r) => setTimeout(r, 20)); state = await client(on).get('/api/state'); }
     assert.deepEqual(state.update, { version: '99.0.0', url: 'https://github.com/pai-network/pai-node/releases/tag/v99.0.0' });
     assert.equal(asked, 1);
+    // The open page reads the same from the overview it polls, so it need not be loaded again.
+    assert.deepEqual((await client(on).get('/api/overview')).update, state.update);
   });
 
   it('sets up a node and shows the recovery key once', async () => {

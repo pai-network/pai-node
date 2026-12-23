@@ -551,6 +551,13 @@ async function poll() {
     const overview = await get('/api/overview');
     // The node found, while this page was open, that it has been replaced: draw everything again, with the notice.
     if (overview.moved && !nodeState.moved) return void start();
+    // A newer release was found, or the Devices page came or went (a relay or a device set from the command line): draw the menu and the page again.
+    if (overview.devices_page !== (nodeState.devices_page === true) || (overview.update?.version ?? null) !== (nodeState.update?.version ?? null)) {
+      nodeState.devices_page = overview.devices_page;
+      if (overview.update) nodeState.update = overview.update; else delete nodeState.update;
+      renderShell();
+      await renderView();
+    }
     setBadge(overview.counts);
     const counts = JSON.stringify(overview.counts);
     // Something changed on the node, for example an assistant proposed a memory: show it.
