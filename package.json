@@ -1,8 +1,24 @@
 {
   "name": "pai-node",
   "version": "0.1.0",
-  "description": "Reference PAI home node, relay and device SDK for PAI Protocol 0.1.",
+  "description": "PAI home node: memory about you that lives on your own computer and that your AI assistants share, over MCP. Reference implementation of PAI Protocol 0.1.",
   "license": "Apache-2.0",
+  "homepage": "https://github.com/pai-network/pai-node#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pai-network/pai-node.git"
+  },
+  "bugs": {
+    "url": "https://github.com/pai-network/pai-node/issues"
+  },
+  "keywords": [
+    "pai",
+    "mcp",
+    "memory",
+    "ai",
+    "assistant",
+    "local-first"
+  ],
   "private": true,
   "type": "module",
   "engines": {
@@ -13,9 +29,20 @@
     "pai-relay": "dist/relay/cli.js",
     "pai-device-sim": "dist/device/sim.js"
   },
+  "files": [
+    "dist",
+    "ui",
+    "protocol",
+    "examples",
+    "docs/GUIDE.md",
+    "docs/GUIDE.zh-CN.md",
+    "CHANGELOG.md",
+    "SECURITY.md"
+  ],
   "scripts": {
     "sync:protocol": "node scripts/sync-protocol.mjs",
     "build": "node scripts/sync-protocol.mjs --if-available && tsc -p tsconfig.build.json",
+    "prepack": "node scripts/sync-protocol.mjs --check && tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "node --test --test-reporter=spec \"test/**/*.test.ts\"",
     "start": "node dist/cli.js serve",
