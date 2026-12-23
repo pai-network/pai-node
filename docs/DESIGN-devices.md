@@ -2,7 +2,7 @@
 
 **What this is:** the design for how AI products connect to a PAI home node, as it stands now. It was proposed on 2026-11-20, accepted by the project owner the same day, and has since been built in part. Where the build or the spec changed the proposal, this document was changed with it: it describes what is, not what was first suggested.
 
-**Follows:** PAI Protocol 0.1, `pai-protocol` commit `ef1f52b`. A section number written with § refers to `spec/pai-spec-0.1.md`. This document's own sections are called "section 3" and so on. The spec is the authority. Where this document and the spec disagree, the spec is right and this document has a mistake.
+**Follows:** PAI Protocol 0.1, `pai-protocol` commit `e92b91a`. A section number written with § refers to `spec/pai-spec-0.1.md`. This document's own sections are called "section 3" and so on. The spec is the authority. Where this document and the spec disagree, the spec is right and this document has a mistake.
 
 **Related:** [`INTEGRATING.md`](INTEGRATING.md) is the guide for makers. [`SPEC-QUESTIONS.md`](../SPEC-QUESTIONS.md) section H holds the questions this work raised for the spec, and their status; section I holds those found while following commit `4a2acec`.
 

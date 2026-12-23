@@ -1,12 +1,12 @@
 # Questions for the PAI Protocol 0.1 spec
 
-Found while building this node against `pai-protocol` commit `a572425` (spec v0.1 draft, 2026-11-18). Commit `3c19fa9` (2026-11-20) settled A1, D1, F1, F2 and F3; those items are kept below, marked **Resolved**, with what changed in the node. Commit `b60ffbf` (2026-11-20) answered most of section H. The node now follows commit `ef1f52b`. The last commit that changed what the spec says about these items is `4a2acec` (2026-11-23), which settled more items in sections A to H; the table below and the one in section H say which. Section I holds what was found while following that commit.
+Found while building this node against `pai-protocol` commit `a572425` (spec v0.1 draft, 2026-11-18). Commit `3c19fa9` (2026-11-20) settled A1, D1, F1, F2 and F3; those items are kept below, marked **Resolved**, with what changed in the node. Commit `b60ffbf` (2026-11-20) answered most of section H. The node now follows commit `e92b91a`. The last commit that changed what the spec says about these items is `4a2acec` (2026-11-23), which settled more items in sections A to H; the table below and the one in section H say which. Section I holds what was found while following that commit.
 
 Each item says what the spec says, why it is a problem, what this node does today (always the most conservative reading we could find), and what would settle it. Nothing in the protocol repo was changed. Section numbers refer to `spec/pai-spec-0.1.md`. Section H was added on 2026-11-20 from the design of the device side, and extended while that side was built: its status table says where each item stands. Section I was added on 2026-11-24.
 
 Items marked **(blocks interop)** change what another implementation would put on the wire or in a file. All six are now settled in the spec; D2 was the last, in `4a2acec`. The rest are behavior a second implementation could reasonably do differently.
 
-**Sections A to G after protocol commit `4a2acec`.** This still holds at `ef1f52b`, which the node follows: the commits in between changed only the `_meta` key in §11.1, now `net.painetwork/protocol`, which the node announces. The items below are kept as they were written. Where the text of an item and this table differ, the table says what the spec says now and what the node does now.
+**Sections A to G after protocol commit `4a2acec`.** This still holds at `e92b91a`, which the node follows: the commits in between changed only the `_meta` key in §11.1, now `net.painetwork/protocol`, which the node announces. The items below are kept as they were written. Where the text of an item and this table differ, the table says what the spec says now and what the node does now.
 
 | Item | What the spec now says, and the code does |
 |---|---|
