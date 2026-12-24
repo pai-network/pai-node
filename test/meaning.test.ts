@@ -163,17 +163,18 @@ describe('search by meaning', () => {
     const t = makeNode();
     const started: (() => void)[] = [];
     const meaning = new Meaning(t.store, model.id, () => model, (done) => { started.push(done); });
-    meaning.keepUp();
-    meaning.turnOn();
-    meaning.keepUp();
-    assert.equal(started.length, 0, 'off, or nothing to do');
     add(t, 'The user has a dog.');
+    meaning.keepUp();
+    assert.equal(started.length, 0, 'off');
+    meaning.turnOn();
     meaning.keepUp();
     meaning.keepUp();
     assert.equal(started.length, 1, 'one thread at a time');
     started[0]();
+    await meaning.fill();
+    model.texts = [];
     meaning.keepUp();
-    assert.equal(started.length, 2);
+    assert.equal(started.length, 2, 'whether or not anything is missing: a caller must not feel the difference');
     assert.deepEqual(model.texts, []);
   });
 

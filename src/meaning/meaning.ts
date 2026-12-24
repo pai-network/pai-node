@@ -116,10 +116,12 @@ export class Meaning {
    * idle model go, and has missing vectors worked out on another thread. Never
    * on this one: this process may serve an agent, which would feel the pause,
    * and learn from its length that a memory was accepted that it may not read.
+   * For the same reason the thread is started whether or not anything is
+   * missing. It looks for itself, and ends at once if there is nothing to do.
    */
   keepUp(): void {
     if (this.embedder && performance.now() - this.lastUse > IDLE_MS) this.close();
-    if (this.filling || !this.startWorker || !this.enabled() || this.store.countWithoutVector(this.id) === 0 || this.heldByAnother()) return;
+    if (this.filling || !this.startWorker || !this.enabled()) return;
     this.filling = true;
     this.startWorker(() => { this.filling = false; });
   }
