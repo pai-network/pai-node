@@ -23,6 +23,10 @@ function t(key, vars = {}) {
   const text = STRINGS[lang][key] ?? STRINGS.en[key] ?? key;
   return text.replace(/\{(\w+)\}/g, (_, name) => (vars[name] ?? ''));
 }
+/** As `t`, for a count: with exactly one, the text under `<key>.one` ("1 memory", not "1 memories"). */
+function tn(key, n, vars = {}) {
+  return t(n === 1 ? `${key}.one` : key, { n, ...vars });
+}
 /** A label for a code the node uses, or the code itself if the interface has no word for it. */
 function label(prefix, code) {
   const key = `${prefix}.${code}`;
@@ -638,7 +642,7 @@ async function overviewView(page) {
       h('h1', {}, t('overview.title')),
       h('p', { class: 'lead' }, overview.user_id ? t('overview.identity', { id: overview.user_id }) : t('overview.noidentity')),
     ),
-    h('div', { class: 'stats' }, stat(c.accepted, t('overview.memories'), 'memories'), stat(waiting, t('overview.waiting'), 'review'), stat(c.agents, t('overview.agents'), 'agents')),
+    h('div', { class: 'stats' }, stat(c.accepted, tn('overview.memories', c.accepted), 'memories'), stat(waiting, t('overview.waiting'), 'review'), stat(c.agents, tn('overview.agents', c.agents), 'agents')),
     nodeState.update && h('article', { class: 'card', id: 'update' },
       h('h2', {}, t('update.title', { version: nodeState.update.version })),
       h('p', {}, t('update.text', { current: nodeState.version })),
@@ -835,7 +839,7 @@ async function memoriesView(page) {
     const words = search.value.trim().toLowerCase();
     const shown = memories.filter((m) => (!filter.value || m.category.split('.')[0] === filter.value)
       && (!words || `${m.content} ${slot(m)} ${m.source.name}`.toLowerCase().includes(words)));
-    count.textContent = t('memories.count', { n: shown.length });
+    count.textContent = tn('memories.count', shown.length);
     list.replaceChildren(...(shown.length === 0
       ? [h('p', { class: 'note' }, t('memories.nomatch'))]
       : shown.map((m) => h('button', { class: 'list-row', type: 'button', onclick: () => attempt(() => memoryDialog(m.id)) }, memoryBlock(m)))));

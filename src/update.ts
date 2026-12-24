@@ -102,6 +102,8 @@ export function knownUpdate(opts: UpdateOptions): UpdateNotice | undefined {
 export async function checkForUpdate(opts: UpdateOptions): Promise<UpdateNotice | undefined> {
   const env = opts.env ?? process.env;
   if (env.PAI_NO_UPDATE_CHECK === '1') return undefined;
+  // Before setup there is no folder to note the answer in, so every start would ask again. Nothing is asked until the node exists.
+  if (!existsSync(opts.home)) return undefined;
   const now = (opts.now ?? Date.now)();
   const cached = readCache(opts.home);
   if (cached && now - cached.checked_at_ms >= 0 && now - cached.checked_at_ms < CHECK_EVERY_MS) return notice(cached, opts.current);
