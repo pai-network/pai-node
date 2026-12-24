@@ -67,9 +67,10 @@ export class FileStorage implements DeviceStorage {
       if ((state.rev ?? 0) !== (stored.rev ?? 0) + 1) throw new StaleStateError();
     }
     // A process that died while saving left its half-written copy, keys included. Nobody else is writing now.
-    const name = basename(this.path);
+    // Exactly the names made below: another user's file may begin with the whole name of this one.
+    const name = `${basename(this.path)}.`;
     for (const other of readdirSync(dirname(this.path))) {
-      if (other.startsWith(`${name}.`) && other.endsWith('.tmp')) {
+      if (other.startsWith(name) && /^[0-9]+\.tmp$/.test(other.slice(name.length))) {
         try {
           unlinkSync(join(dirname(this.path), other));
         } catch { /* already gone */ }

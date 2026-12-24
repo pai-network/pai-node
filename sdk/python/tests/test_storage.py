@@ -23,6 +23,19 @@ class Files(unittest.TestCase):
         self.assertEqual(stat.S_IMODE(os.stat(os.path.dirname(self.path)).st_mode), 0o700)
         self.assertEqual([n for n in os.listdir(os.path.dirname(self.path)) if n.endswith(".tmp")], [])
 
+    def test_a_half_written_copy_of_a_process_that_died_is_removed_and_nobody_elses(self):
+        storage = FileStorage(self.path)
+        storage.save({"rev": 1})
+        left = f"{self.path}.99999.tmp"
+        # Another user's state, whose name begins the same way: that one is being written at this moment.
+        others = f"{self.path}.smith.99999.tmp"
+        for name in (left, others):
+            with open(name, "w", encoding="utf-8") as handle:
+                handle.write("keys")
+        storage.save({"rev": 2})
+        self.assertFalse(os.path.exists(left))
+        self.assertTrue(os.path.exists(others))
+
     def test_accepts_only_the_next_revision(self):
         first, second = FileStorage(self.path), FileStorage(self.path)
         first.save({"rev": 1})

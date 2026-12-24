@@ -50,7 +50,17 @@ class Gate {
 class FlakyStorage extends MemoryStorage {
   int failures = 0;
   int saves = 0;
+  int failedLoads = 0;
   Gate? gate;
+
+  @override
+  Future<Map<String, dynamic>?> load() async {
+    if (failedLoads > 0) {
+      failedLoads--;
+      throw const FileSystemException('disk full');
+    }
+    return super.load();
+  }
 
   @override
   Future<void> save(Map<String, dynamic> state) async {
@@ -557,6 +567,24 @@ void main() {
       await expectLater(second.sync(), deviceError('Another instance'));
       expect((await b.stored())['cache'], isEmpty, reason: 'the forgotten memory is not back in the stored cache');
       expect(second.memories(), isEmpty, reason: 'and the second has reloaded what is stored');
+    });
+
+    test('a second instance that cannot reload does not bring back what was deleted', () async {
+      await b.pair(memories: [memory(m1, 'goal.fitness', 'Runs.')]);
+      final second = await b.open();
+      await b.device.unpair();
+      b.storage.failedLoads = 1;
+      await expectLater(second.sync(), throwsA(isA<FileSystemException>()));
+      // By now it has reloaded, or is refused once more. Either way it writes nothing of what it held.
+      try {
+        await second.sync();
+      } on DeviceError {
+        // refused
+      }
+      final state = await b.stored();
+      expect(state['keys'], isNull, reason: 'the keys are not back');
+      expect(state['cache'], isEmpty, reason: 'nor is the memory');
+      expect(second.status, 'unpaired');
     });
 
     test('what has run out is not served even when the relay cannot be reached', () async {
