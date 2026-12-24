@@ -46,7 +46,7 @@ Meaning only, each model at its best, on test set B, which no setting was chosen
 | multilingual-e5-small, int8 | MIT | 135 MB | 49% | 72% | 77% | 41% | 499 MB | 48 ms |
 | Qwen3-Embedding-0.6B, int8 | Apache-2.0 | 625 MB | 84% | 98% | 87% | 97% | about 1,040 MB | 310 ms |
 
-The chosen model ran in our own code, the last two in ONNX Runtime. A bare Node process takes about 90 MB of these. The times of the other models were taken while a second job ran, so they are upper bounds.
+The chosen model ran in our own code, the last two in ONNX Runtime. Memory is the peak of the whole measuring process; in the node's own server, `serve`, the chosen model added about 70 MB (from 142 to 212 MB). The times of the other models were taken while a second job ran, so they are upper bounds.
 
 - **Qwen3** is the best: 8 points better at putting the right memory first, and 1 point at finding it at all. It costs a gigabyte of memory in a process that runs once per AI app, a third of a second per question, a 625 MB download, and a runtime library. For a feature every owner should be able to leave on, that is too much. The table `vectors` names the model, so a larger one can become an option later without changing the design.
 - **The static model** (a table of word vectors, no network) is almost free, and weak where it matters: it puts the right memory first for a third of the Chinese paraphrases.
