@@ -61,7 +61,7 @@ let ref = try await device.propose([Proposal(category: "preference.travel", cont
 | `cacheCurrent` | Whether the cache may be used: the node was heard from, in order, within the past 7 days |
 | `unpair()` | Forgets the pairing, the keys and the cache on this side. Returns what `sync()` returns; if the end point was paired, the events end with the instruction to delete everything |
 
-`PaiDevice` is an actor. Calls that change state (`pair`, `sync`, `handled`, `propose`, `forget`, `unpair`) run one at a time, in the order they were made; the reads get through while one of them waits.
+`PaiDevice` is an actor. Calls that change state (`pair`, `sync`, `handled`, `propose`, `forget`, `unpair`) run one at a time; the reads get through while one of them waits. Calls made at the same time from different tasks may run in any order: await one before you make the next where the order matters.
 
 Events are the cases of `DeviceEvent`. They are the events of the guide under Swift names:
 
@@ -107,7 +107,7 @@ The state holds private keys. Three things come with the package:
 
 When the file is there and its key is not, `open` throws `SealedStateError`. This happens when an app's files came to a new phone without its Keychain. The state cannot be recovered: delete the file and pair again. A `KeychainError` is different: the key could not be read at this moment, for example because the phone was not unlocked since it started. Try again later, and delete nothing.
 
-**Size and speed.** Every save writes the whole state. A sync saves once per page of messages and once at its end. An app keeps its cache small by asking only for the categories it uses. The limits on what a node can make an end point hold are the same as in the other SDKs (50,000 memories, 64 MiB).
+**Size and speed.** Every save writes the whole state. A sync saves once per page of messages, once per message it sends, once at its end, and once at its start if something has run out. An app keeps its cache small by asking only for the categories it uses. The limits on what a node can make an end point hold are the same as in the other SDKs (50,000 memories, 64 MiB).
 
 ## On a phone
 
@@ -135,17 +135,14 @@ swift test
 The same tests in the iOS Simulator, which cannot start the node itself:
 
 ```bash
-node ../tools/bench.mjs -- env \
-  "TEST_RUNNER_PAI_BENCH_URL={PAI_BENCH_URL}" "TEST_RUNNER_PAI_BENCH_TOKEN={PAI_BENCH_TOKEN}" \
-  "TEST_RUNNER_PAI_RELAY_DEV_MAP={PAI_RELAY_DEV_MAP}" TEST_RUNNER_PAI_REQUIRE_INTEROP=1 \
-  xcodebuild test -scheme PaiDevice -destination 'platform=iOS Simulator,name=iPhone 18 Pro'
+node ../tools/bench.mjs -- xcodebuild test -scheme PaiDevice -destination 'platform=iOS Simulator,name=iPhone 18 Pro'
 ```
 
 `vectors.json` is written by `scripts/make-sdk-vectors.mjs` in the repository root, from the reference implementation at one protocol commit. It is never edited by hand. A test checks that it was made for the commit this package embeds.
 
 ## Where the protocol files come from
 
-`Sources/PaiDevice/ProtocolData.swift` holds the protocol's schemas as text, written by `scripts/sync-protocol.mjs` in the repository root from the same commit as the node's own copy. It is never edited by hand. `protocolCommit` gives the commit at run time.
+`Sources/PaiDevice/ProtocolData.swift` holds the protocol's schemas as text, written by `scripts/sync-protocol.mjs` in the repository root from the same commit as the node's own copy. It is never edited by hand. `ProtocolData.commit` names it.
 
 The schemas are read by a validator written for exactly the JSON Schema keywords those files use (`Schema.swift`). A keyword it does not know stops the program when `PaiDevice.open` loads the schemas, so a newer schema can never be half understood.
 

@@ -8,14 +8,15 @@ final class KeychainKeyTests: XCTestCase {
             try? one.delete()
             try? other.delete()
         }
-        XCTAssertNil(try one.load())
-        let key: [UInt8]
+        let before: [UInt8]?, key: [UInt8]
         do {
+            before = try one.load()
             key = try one.loadOrCreate()
         } catch let error as KeychainError where error.status == errSecMissingEntitlement {
             // Only a signed app may use it. The one kept for programs without a signature is the person's own, which a test leaves alone.
             throw XCTSkip("this test program may not use the Keychain")
         }
+        XCTAssertNil(before)
         XCTAssertEqual(key.count, 32)
         XCTAssertEqual(try one.loadOrCreate(), key)
         XCTAssertEqual(try KeychainKey(account: one.account).load(), key)

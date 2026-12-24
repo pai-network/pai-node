@@ -97,8 +97,20 @@ final class StorageTests: XCTestCase {
         try await storage.save(state(#"{"rev":1}"#), revision: 1)
         let left = URL(fileURLWithPath: "\(file.path).99999.tmp")
         try state("keys").write(to: left)
+        // Another user's state, whose name begins the same way: that one is being written at this moment.
+        let others = URL(fileURLWithPath: "\(file.path).smith.99999.tmp")
+        try state("keys").write(to: others)
         try await storage.save(state(#"{"rev":2}"#), revision: 2)
         XCTAssertFalse(FileManager.default.fileExists(atPath: left.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: others.path))
+    }
+
+    func testAStateWithoutARevisionCountsAsRevisionZero() async throws {
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try state(#"{"events":[]}"#).write(to: file)
+        await assertThrows(StaleStateError()) { try await FileStorage(self.file).save(state(#"{"rev":2}"#), revision: 2) }
+        try await FileStorage(file).save(state(#"{"rev":1}"#), revision: 1)
+        try await assertHolds(#"{"rev":1}"#, FileStorage(file))
     }
 
     func testAFileThatIsNotAStateIsNotOverwritten() async throws {
@@ -140,6 +152,8 @@ final class StorageTests: XCTestCase {
         await assertThrows(SealedStateError()) { _ = try await other.load() }
         await assertThrows(SealedStateError()) { try await other.save(state(#"{"rev":2}"#), revision: 2) }
         XCTAssertEqual(try Data(contentsOf: file), sealed)
+        // Without a key it says so too, and does not hand out bytes that are no state.
+        await assertThrows(SealedStateError()) { _ = try await FileStorage(file).load() }
         for at in [0, 20, sealed.count - 1] {
             var changed = sealed
             changed[at] ^= 1

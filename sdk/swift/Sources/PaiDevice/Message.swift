@@ -6,7 +6,7 @@ let uplinkTypes: Set<String> = ["propose", "forget", "ack", "resync"]
 /// `msg_` followed by a ULID: 48 bits of time and 80 random bits, in Crockford base32.
 func newMessageId(nowMs: Int) -> String {
     var out = Bytes(repeating: crockford[0], count: 26)
-    var t = nowMs
+    var t = max(0, nowMs) // a clock before 1970 has no ULID
     for i in stride(from: 9, through: 0, by: -1) {
         out[i] = crockford[t % 32]
         t /= 32

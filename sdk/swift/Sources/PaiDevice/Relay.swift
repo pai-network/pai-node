@@ -283,9 +283,11 @@ private final class Exchange: NSObject, URLSessionDataDelegate, @unchecked Senda
                 lock.lock()
                 self.continuation = continuation
                 self.session = session
-                let cancelled = ended
+                // Made under the lock: `end` closes the session, and the system ends the whole app when a closed
+                // session is asked for a task. To resume a task whose session was closed does nothing.
+                let task = ended ? nil : session.dataTask(with: request)
                 lock.unlock()
-                if cancelled { end(.failure(RelayError.unreachable)) } else { session.dataTask(with: request).resume() }
+                if let task { task.resume() } else { end(.failure(RelayError.unreachable)) }
             }
         } onCancel: {
             end(.failure(RelayError.unreachable))

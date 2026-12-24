@@ -193,6 +193,36 @@ final class RelayTests: XCTestCase {
         XCTAssertLessThan(Date().timeIntervalSince(started), 3)
     }
 
+    /// Whatever the request is doing when its task is cancelled, it ends as "unreachable". A session that was
+    /// closed in between must not be given a request: the system ends the whole app for that.
+    func testATaskCancelledAtAnyMomentEndsItsRequest() async throws {
+        let relay = try client(answering: http(200, #"{"messages":[]}"#))
+        for round in 0..<4000 {
+            await withTaskGroup(of: Void.self) { group in
+                for _ in 0..<8 {
+                    group.addTask {
+                        do { _ = try await self.fetch(relay) } catch { XCTAssertEqual(error as? RelayError, .unreachable) }
+                    }
+                }
+                try? await Task.sleep(nanoseconds: 150_000 + UInt64(round % 50) * 17_000)
+                group.cancelAll()
+            }
+        }
+    }
+
+    /// The deadline covers the exchange. Reading the answer comes after it, so it must be quick for anything a
+    /// relay can send.
+    func testALargeAnswerOfRubbishIsReadQuickly() async throws {
+        for rubbish in ["1", "[]", #"{"a":1}"#] {
+            let items = Array(repeating: rubbish, count: 1_500_000 / (rubbish.count + 1)).joined(separator: ",")
+            let relay = try client(answering: http(200, #"{"messages":["# + items + "]}"))
+            let started = Date()
+            let messages = try await fetch(relay)
+            XCTAssertEqual(messages.count, 0)
+            XCTAssertLessThan(Date().timeIntervalSince(started), 10, rubbish)
+        }
+    }
+
     func testAnswersNobodyReadsMayBeOfAnySize() async throws {
         let large = String(repeating: "x", count: 100_000)
         try await client(answering: http(200, large)).ack(inbox, signSk: key.secretKey, msgIds: ["m1"])

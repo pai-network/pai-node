@@ -80,6 +80,15 @@ public struct JSONObject: Sendable {
     // A removed member leaves an empty place, so that removing one of many does not move the others.
     private var places: [(name: String, value: JSONValue)?] = []
     private var index: [ExactText: Int] = [:]
+    /// Names with half a surrogate pair that were read. They cannot be held.
+    private(set) var illFormedNames = 0
+
+    /// Notes a member whose name is not text. The object then has no canonical form, exactly as if the name were
+    /// there. A member that no schema knows stands for it, so that an object that may have no others is refused.
+    mutating func addIllFormedName() {
+        illFormedNames += 1
+        self["\u{FFFD}ill-formed name \(illFormedNames)"] = .null
+    }
 
     public init() {}
 
@@ -173,9 +182,14 @@ struct JSONParser {
         return value
     }
 
-    private enum Open {
-        case array([JSONValue])
-        case object(JSONObject, name: String?)
+    /// An array or an object whose end has not come yet. It is changed where it lies: taking it out and putting
+    /// it back would copy everything in it once per element.
+    private struct Open {
+        var isArray: Bool
+        var items: [JSONValue] = []
+        var object = JSONObject()
+        /// The name of the member that comes next. Nil for one that is not text.
+        var name: String?
     }
 
     private mutating func value() throws -> JSONValue {
@@ -193,7 +207,7 @@ struct JSONParser {
                     done = .array([])
                 } else {
                     guard open.count < Self.maxDepth else { throw JSONError() }
-                    open.append(.array([]))
+                    open.append(Open(isArray: true))
                     continue
                 }
             case UInt8(ascii: "{"):
@@ -204,7 +218,7 @@ struct JSONParser {
                     done = .object(JSONObject())
                 } else {
                     guard open.count < Self.maxDepth else { throw JSONError() }
-                    open.append(.object(JSONObject(), name: try name()))
+                    open.append(Open(isArray: false, name: try name()))
                     continue
                 }
             case UInt8(ascii: "\""): done = try string()
@@ -215,34 +229,26 @@ struct JSONParser {
             }
             // It belongs to whatever is open around it, and may be the last thing in it.
             while true {
-                guard let around = open.popLast() else { return done }
+                let top = open.count - 1
+                guard top >= 0 else { return done }
                 space()
                 let next = peek
                 at += 1
-                switch around {
-                case var .array(items):
-                    items.append(done)
-                    if next == UInt8(ascii: "]") { done = .array(items); continue }
+                if open[top].isArray {
+                    open[top].items.append(done)
+                    if next == UInt8(ascii: "]") { done = .array(open.removeLast().items); continue }
                     guard next == UInt8(ascii: ",") else { throw JSONError() }
-                    open.append(.array(items))
-                case .object(var object, let name):
-                    if let name { object[name] = done } else { illFormedNames += 1 }
-                    // A member whose name is not text: the object is kept, marked so that it can match nothing.
-                    if name == nil { object[Self.illFormedName(illFormedNames)] = .illFormedString([]) }
-                    if next == UInt8(ascii: "}") { done = .object(object); continue }
+                } else {
+                    if let name = open[top].name { open[top].object[name] = done } else { open[top].object.addIllFormedName() }
+                    if next == UInt8(ascii: "}") { done = .object(open.removeLast().object); continue }
                     guard next == UInt8(ascii: ",") else { throw JSONError() }
                     space()
-                    open.append(.object(object, name: try self.name()))
+                    open[top].name = try name()
                 }
                 break
             }
         }
     }
-
-    private var illFormedNames = 0
-    /// A name with half a surrogate pair cannot be held. What stands for it has a value that has no canonical
-    /// form, so the object around it has none either, exactly as if the name itself were there.
-    private static func illFormedName(_ n: Int) -> String { "\u{FFFD}ill-formed name \(n)" }
 
     /// A member name and the colon after it. Nil for a name that is not text.
     private mutating func name() throws -> String? {
@@ -416,6 +422,7 @@ private func write(_ value: JSONValue, to out: inout [UInt8], sorted: Bool, dept
         }
         out.append(UInt8(ascii: "]"))
     case let .object(object):
+        guard object.illFormedNames == 0 else { throw CanonicalizationError(description: "A name with half a surrogate pair has no canonical form") }
         out.append(UInt8(ascii: "{"))
         let members = sorted ? object.members.sorted { comesBefore($0.name, $1.name) } : object.members
         for (i, member) in members.enumerated() {

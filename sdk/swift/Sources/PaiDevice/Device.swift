@@ -161,6 +161,8 @@ public actor PaiDevice {
         do {
             try await storage.save(Data(try jsonText(.object(state.json)).utf8), revision: state.rev)
         } catch is StaleStateError {
+            // Put back first: if the reload fails too, the next save must be refused as this one was.
+            state.rev = previous
             state = try await Self.loaded(storage)
             inboxReady = false
             throw DeviceError("Another instance is working with this stored state. This one has reloaded it; there must be only one.")
@@ -788,7 +790,7 @@ public actor PaiDevice {
         let client = try relay(cert.relay)
         do {
             _ = try await client.deliver(cert.inbox, envelope: try sealEnvelope(state.queue[0].json, to: cert.nodeEncPk))
-        } catch let error as RelayError where error.status == 404 || clock() - leaving.sinceMs > DeviceLimits.giveUpMs {
+        } catch let error as RelayError where error.status == 404 || clock() - (leaving.sinceMs ?? clock()) > DeviceLimits.giveUpMs {
             // The node's inbox is gone (it changed its keys since), or the relay has been out of reach for 30 days:
             // the acknowledgement can never arrive. The keys are deleted all the same; keeping them would serve
             // nothing. Any other failure is tried again at the next sync.

@@ -292,6 +292,28 @@ final class WireTests: XCTestCase {
         for bracket in ["[", "{\"a\":"] { XCTAssertThrowsError(try JSONParser.parse(String(repeating: bracket, count: 1_000_000))) }
     }
 
+    /// Ten times as much text takes about ten times as long, not a hundred times.
+    func testReadingTakesTimeInProportionToTheText() throws {
+        func seconds(_ text: String) throws -> Double {
+            let started = Date()
+            _ = try JSONParser.parse(text)
+            return Date().timeIntervalSince(started)
+        }
+        for (open, item, close) in [("[", { (_: Int) in "1" }, "]"), ("{", { "\"k\($0)\":1" }, "}")] {
+            func text(_ n: Int) -> String { open + (0..<n).map(item).joined(separator: ",") + close }
+            let few = try seconds(text(5_000)), many = try seconds(text(50_000))
+            XCTAssertLessThan(many, max(few, 0.01) * 40, "\(open)")
+        }
+    }
+
+    func testANameWithHalfASurrogatePairHasNoCanonicalFormWhateverElseIsThere() throws {
+        for text in [#"{"\ud800":1}"#, #"{"\ud800":1,"\ufffdill-formed name 1":2}"#, #"{"\ufffdill-formed name 1":2,"\ud800":1}"#] {
+            let value = try JSONParser.parse(text)
+            XCTAssertThrowsError(try canonicalize(value), text)
+            XCTAssertThrowsError(try canonicalize(.array([value])), text)
+        }
+    }
+
     func testKnowsCheckpointAndASeqIsBelow2To53() {
         let base: JSONObject = [
             "type": "checkpoint", "v": "0.1", "from": "node", "to": .string("dev_" + String(repeating: "0", count: 26)), "id": .string("msg_" + String(repeating: "0", count: 26)), "seq": 1,

@@ -87,7 +87,8 @@ struct DeviceState: Sendable {
 
     struct Leaving: Sendable {
         var seq: Int
-        var sinceMs: Int
+        /// Missing in a state stored before it was recorded.
+        var sinceMs: Int?
     }
 
     /// An event waiting for the product. Received memories are named only: what is returned is what is cached then.
@@ -227,8 +228,8 @@ extension DeviceState {
         freshMs = try json.whole("fresh_ms")
         staleTold = json["stale_told"]?.bool ?? false
         if let l = try json.object("leaving") {
-            guard let seq = try l.whole("seq"), let since = try l.whole("since_ms") else { throw Unreadable() }
-            leaving = Leaving(seq: seq, sinceMs: since)
+            guard let seq = try l.whole("seq") else { throw Unreadable() }
+            leaving = Leaving(seq: seq, sinceMs: try l.whole("since_ms"))
         }
         upSeq = try json.whole("up_seq") ?? 0
         queue = try json.objects("queue").map { q in
@@ -272,7 +273,11 @@ extension DeviceState {
         }
         out["fresh_ms"] = whole(freshMs)
         out["stale_told"] = flag(staleTold)
-        if let l = leaving { out["leaving"] = ["seq": JSONValue(l.seq), "since_ms": JSONValue(l.sinceMs)] }
+        if let l = leaving {
+            var body: JSONObject = ["seq": JSONValue(l.seq)]
+            body["since_ms"] = l.sinceMs.map { JSONValue($0) }
+            out["leaving"] = .object(body)
+        }
         out["up_seq"] = JSONValue(upSeq)
         out["queue"] = .array(queue.map { q in
             var item: JSONObject = ["id": .string(q.id), "seq": JSONValue(q.seq), "type": .string(q.type), "body": .object(q.body), "json": .string(q.json), "delivered": .bool(q.delivered)]

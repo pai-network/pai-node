@@ -24,9 +24,16 @@ private struct DiskFull: Error {}
 private final class FlakyStorage: DeviceStorage {
     let inner = MemoryStorage()
     let failures = Shared(0)
+    let failedLoads = Shared(0)
     let gate = Shared<Gate?>(nil)
 
-    func load() async throws -> Data? { await inner.load() }
+    func load() async throws -> Data? {
+        if failedLoads.value > 0 {
+            failedLoads.change { $0 -= 1 }
+            throw DiskFull()
+        }
+        return await inner.load()
+    }
     func save(_ state: Data, revision: Int) async throws {
         if failures.value > 0 {
             failures.change { $0 -= 1 }
@@ -551,6 +558,22 @@ final class DeviceTests: XCTestCase {
         XCTAssertEqual(held, [], "and the second has reloaded what is stored")
     }
 
+    func testASecondInstanceThatCannotReloadDoesNotBringBackWhatWasDeleted() async throws {
+        try await pair(memory(m1, "goal.fitness", "Runs."))
+        let second = try await open()
+        _ = try await device.unpair()
+        storage.failedLoads.value = 1
+        await assertThrows(DiskFull.self) { _ = try await second.sync() }
+        // By now it has reloaded, or is refused once more. Either way it writes nothing of what it held.
+        _ = try? await second.sync()
+        let state = try await stored()
+        XCTAssertNil(state["keys"], "the keys are not back")
+        XCTAssertEqual(state["cache"], [:], "nor is the memory")
+        await assertStatus(.unpaired)
+        let status = await second.status
+        XCTAssertEqual(status, .unpaired)
+    }
+
     func testWhatHasRunOutIsNotServedEvenWhenTheRelayCannotBeReached() async throws {
         clock.value = december - day
         try await pair(grants: [.object(goalGrant.merging(["expires_at": "2026-12-01T00:00:00.000Z"]))], memory(m1, "goal.fitness", "Runs."))
@@ -654,6 +677,44 @@ final class DeviceTests: XCTestCase {
         try await sync()
         state = try await stored()
         XCTAssertEqual(state["cache_bytes"], 0)
+    }
+
+    func testHoldsNoMoreMemoriesOrBytesInAllThanItsLimits() async throws {
+        try await pair()
+        var state = try await stored()
+        var rev = state["rev"]!.int!
+        func reopen(cache: JSONObject, bytes: Int) async throws {
+            rev += 1
+            state["cache"] = .object(cache)
+            state["cache_bytes"] = JSONValue(bytes)
+            state["rev"] = JSONValue(rev)
+            try await storage.save(Data(jsonText(.object(state)).utf8), revision: rev)
+            device = try await open()
+        }
+        func id(_ n: Int) -> String { "mem_" + String(format: "%026d", n) }
+        func held() async -> Int { await device.memories().count }
+
+        // As many memories as may be held, less one.
+        let full = JSONObject((1..<DeviceLimits.cacheEntries).map { (id($0), .object(memory(id($0), "goal.small", "Small."))) })
+        let size = try canonicalize(.object(memory(id(1), "goal.small", "Small."))).utf8.count
+        try await reopen(cache: full, bytes: size * full.count)
+        try node.upsert(memory(m1, "goal.last", "The last."), memory(m2, "goal.extra", "One too many."))
+        try await sync()
+        var count = await held()
+        XCTAssertEqual(count, DeviceLimits.cacheEntries)
+        state = try await stored()
+        XCTAssertNotNil(state["cache"]!.object![m1])
+        XCTAssertNil(state["cache"]!.object![m2])
+
+        // And as many bytes, less the size of one.
+        rev = state["rev"]!.int!
+        try await reopen(cache: [:], bytes: DeviceLimits.cacheBytes - size)
+        try node.upsert(memory(id(1), "goal.small", "Small."), memory(id(2), "goal.small", "Small."))
+        try await sync()
+        count = await held()
+        XCTAssertEqual(count, 1)
+        state = try await stored()
+        XCTAssertEqual(state["cache_bytes"]?.int, DeviceLimits.cacheBytes)
     }
 
     func testProposalsAreSentAgainAfterAnHourWithTheSameIdAndSeqUntilAnswered() async throws {

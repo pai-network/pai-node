@@ -9,14 +9,15 @@ public struct StaleStateError: Error, Equatable, CustomStringConvertible, Locali
     public var errorDescription: String? { description }
 }
 
-/// The stored file cannot be opened with the key that was given: it was sealed with another key, it was
-/// changed, or it is not sealed at all.
+/// The stored file cannot be opened with the key that was given, or without one: it was sealed with another
+/// key, it was changed, it is not sealed although a key was given, or it is sealed and none was given.
 ///
-/// An app sees this when its data came back from a backup or from another phone and the key, which stays in
-/// the old phone's Keychain, did not. The state is then lost for good. Delete the file and pair again.
+/// An app that always gives its key sees this when its data came back from a backup or from another phone and
+/// the key, which stays in the old phone's Keychain, did not. The state is then lost for good. Delete the file
+/// and pair again.
 public struct SealedStateError: Error, Equatable, CustomStringConvertible, LocalizedError {
     public init() {}
-    public var description: String { "The stored state cannot be opened with this key." }
+    public var description: String { "The stored state cannot be opened with this key, or needs one." }
     public var errorDescription: String? { description }
 }
 
@@ -61,7 +62,9 @@ public actor MemoryStorage: DeviceStorage {
 ///   phone would be a second live copy of one end point.
 /// - With a `key` of 32 bytes the file is encrypted (XChaCha20-Poly1305). Without one it is not, beyond what the
 ///   system does for every file. A phone app gives one, and keeps it in the Keychain, never beside the file.
-///   With a wrong key, or for a file that is not sealed, `load` and `save` throw `SealedStateError`.
+///   With a wrong key, without a key for a sealed file, and with a key for a file that is not sealed, `load`
+///   and `save` throw `SealedStateError` and leave the file as it is. To seal a state that was kept without a
+///   key, load it without one and save it with one at a new path, then delete the old file.
 public final class FileStorage: DeviceStorage {
     private let file: URL
     private let key: [UInt8]?
@@ -96,10 +99,11 @@ public final class FileStorage: DeviceStorage {
     }
 
     private func decode(_ bytes: Bytes) throws -> Bytes {
-        guard let key else { return bytes }
         let start = Self.sealMark.count + Self.nonceBytes
-        guard bytes.count > start, bytes.starts(with: Self.sealMark),
-              let state = try? aeadDecrypt(Bytes(bytes[start...]), additionalData: Self.sealMark, nonce: Bytes(bytes[Self.sealMark.count..<start]), key: key) else { throw SealedStateError() }
+        let marked = bytes.count > start && bytes.starts(with: Self.sealMark)
+        guard marked == (key != nil) else { throw SealedStateError() }
+        guard let key else { return bytes }
+        guard let state = try? aeadDecrypt(Bytes(bytes[start...]), additionalData: Self.sealMark, nonce: Bytes(bytes[Self.sealMark.count..<start]), key: key) else { throw SealedStateError() }
         return state
     }
 
@@ -133,11 +137,12 @@ public final class FileStorage: DeviceStorage {
         }
 
         if let stored = try read() {
-            guard let object = try JSONParser.parse(stored).object, let before = object["rev"]?.int, revision == before + 1 else { throw StaleStateError() }
+            guard let object = try JSONParser.parse(stored).object, let before = (object["rev"] ?? 0).int, revision == before + 1 else { throw StaleStateError() }
         }
         // A process that died while saving left its half-written copy, keys included. Nobody else is writing now.
         let name = file.lastPathComponent
-        for other in try files.contentsOfDirectory(atPath: folder.path) where other.hasPrefix(name + ".") && other.hasSuffix(".tmp") {
+        // Exactly the names made below: another user's file may begin with the whole name of this one.
+        for other in try files.contentsOfDirectory(atPath: folder.path) where other.hasPrefix(name + ".") && other.hasSuffix(".tmp") && Self.isNumber(other.dropFirst(name.count + 1).dropLast(4)) {
             unlink(folder.appendingPathComponent(other).path) // files only: a folder that happens to have such a name stays
         }
         var temp = folder.appendingPathComponent("\(name).\(ProcessInfo.processInfo.processIdentifier).tmp")
@@ -163,6 +168,8 @@ public final class FileStorage: DeviceStorage {
         defer { close(directory) }
         try Self.force(directory)
     }
+
+    private static func isNumber(_ text: Substring) -> Bool { !text.isEmpty && text.utf8.allSatisfy { (0x30...0x39).contains($0) } }
 
     private static func writeAll(_ bytes: Bytes, to out: Int32) throws {
         try bytes.withUnsafeBytes { buffer in
