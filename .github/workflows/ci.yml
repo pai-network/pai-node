@@ -1,4 +1,4 @@
-# Runs the tests of the node and of the three device SDKs on every push and
+# Runs the tests of the node and of the device SDKs on every push and
 # pull request.
 #
 # Not covered here: the desktop app (`desktop/`). Its tests need a display, and
@@ -104,3 +104,22 @@ jobs:
         env:
           PAI_REQUIRE_INTEROP: '1'
         run: dart test
+
+  swift:
+    name: Swift SDK (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      # The interoperability tests run this SDK against the built node.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Tests
+        working-directory: sdk/swift
+        env:
+          PAI_REQUIRE_INTEROP: '1'
+        run: swift test
