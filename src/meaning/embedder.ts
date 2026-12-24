@@ -7,6 +7,8 @@ export interface Embedder {
   readonly dims: number;
   /** A vector of length 1. */
   embed(text: string): Float32Array;
+  /** Whether the installed model is still the one that was opened. Without this it always is. */
+  current?(): boolean;
   close(): void;
 }
 

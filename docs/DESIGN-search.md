@@ -4,11 +4,11 @@
 
 **Follows:** PAI Protocol 0.1, `pai-protocol` commit `e92b91a`. A section number written with § refers to `spec/pai-spec-0.1.md`. This document's own sections are called "section 3" and so on. Where this document and the spec disagree, the spec is right.
 
-**The numbers** were measured on one computer, an Apple M4 with 16 GB, on 2026-12-24. The scripts and the test sentences are in [`bench/`](../bench/README.md). Other programs were running, so times are rough. Section 9 says what was not measured, and which few figures no script repeats. Two independent reviews, one of the code and one of this document, have been worked in.
+**The numbers** were measured on one computer, an Apple M4 with 16 GB, on 2026-12-24. The scripts and the test sentences are in [`bench/`](../bench/README.md). Other programs were running, so times are rough. Section 9 says what was not measured, and which few figures no script repeats. Two independent reviews, one of the code and one of this document, have been worked in, and the code reviewer has checked the fixes once more.
 
 ## 1. The recommendation
 
-Use a small embedding model, **bekko-embedding-v1-a8m** (MIT, 164 MB to download, 135 MB kept), and run it with **about 480 lines of our own TypeScript** (the encoder, the tokenizer and the reader of the model file), without any runtime library. Keep one sealed vector per accepted memory in `node.db`, compare the query with every readable memory on each search, and use no vector database. The owner turns it on; until then, and whenever the model is missing, search matches words exactly as today.
+Use a small embedding model, **bekko-embedding-v1-a8m** (MIT, 164 MB to download, 135 MB kept), and run it with **about 500 lines of our own TypeScript** (the encoder, the tokenizer and the reader of the model file), without any runtime library. Keep one sealed vector per accepted memory in `node.db`, compare the query with every readable memory on each search, and use no vector database. The owner turns it on; until then, and whenever the model is missing, search matches words exactly as today.
 
 | Question | Answer |
 |---|---|
@@ -82,7 +82,7 @@ Own code has to be right. It gives the same tokens as Hugging Face's `tokenizers
 ## 3. The model: where it comes from, and installing nothing
 
 - **The owner asks for it.** `pai-node meaning on` shows the model's name, license, size and address, and downloads it only after a yes. `serve` never downloads anything. The request names the program (`pai-node`), not its version, the node or the owner; like any download it shows the owner's internet address.
-- **One revision, two hashes.** The address names one revision, and each file must have the SHA-256 written in the code (`src/meaning/model.ts`). A file that does not is deleted, and nothing is installed. So it does not matter much who hosts the files. `meaning on` checks both hashes again each time, and replaces a model that was damaged on the disk.
+- **One revision, two hashes.** The address names one revision, and each file must have the SHA-256 written in the code (`src/meaning/model.ts`). A file that does not is deleted, and nothing is installed. So it does not matter much who hosts the files. `meaning on` checks both hashes again each time. If a file was damaged on the disk, it replaces the model and deletes every vector, and processes that still have the old one open notice and open the new one. Damage that makes the model fail is noticed at once, and search matches words. Damage that only makes its results a little worse is noticed by `meaning status` and `meaning on`, not by a search.
 - **Without a connection**, `meaning on --from DIR` takes the same two files from a folder. Before the download, without the model, or if its file is damaged, search matches words. No error reaches the assistant.
 - **On disk**, `<home>/models/bekko-a8m-v1/` holds the model (130 MB) and a 5 MB word list made from the tokenizer file. The word vectors, 100 MB of the file, are read from disk a row at a time. That is why a process grows by only about 70 MB.
 - **At rest the process holds nothing.** The model is opened at the first search, and let go after five minutes without one.
@@ -118,6 +118,7 @@ vectors (memory_id, model, sealed), PRIMARY KEY (memory_id, model)
 | A restore | Brings back memories and tombstones, as today, and no vector. The model is not in a backup either, so search matches words until the owner runs `meaning on` on the new computer; the restore says so. Then every accepted memory gets its vector. A forgotten one has no text to work from. The pairs the owner kept apart are not in a backup yet, so they are shown once more. |
 | Copies on devices | A vector is never sent to a device. What a maker computes from its copy is part of its cache (§1.4) and has to go with it (§2.4). The device SDKs compute none. |
 | Memory of the process | Vectors are opened for one search and dropped. The model holds nothing of the texts it has read. |
+| A search that is under way | The model works out the question before the memories are read, not after. If vectors were missing, the memories are read again once those are done. So a memory that another process forgets meanwhile is not returned. |
 | Similar pairs | Worked out when the owner looks. Only "keep both" is stored, as two ids, and a trigger deletes it with either memory. |
 | Copies of the whole home folder, such as Time Machine | Hold sealed vectors exactly as they hold sealed memories. Nothing changes here. |
 
@@ -125,7 +126,7 @@ vectors (memory_id, model, sealed), PRIMARY KEY (memory_id, model)
 
 1. The call is checked as today: client key, rate limit, grants, arguments. A refused call never reaches the model.
 2. The memories the caller may read, in the categories it asked for, are picked **before** anything is scored. Only their vectors are opened.
-3. Either all of these memories are ranked by meaning, or none is. A few that have no vector yet get one on the spot, up to 600 characters of text in all. If more is missing, search matches words as today.
+3. Either all of these memories are ranked by meaning, or none is. Each search first works out some of the vectors that are missing among them, up to 600 characters of text or 30 memories. While more are missing, search matches words as today.
 4. A memory's score is the closeness of its meaning to the question, or 0.6 times the share of the question's words it contains, whichever is higher. The second finds what stands only in a key, a category or `value`. On the test sets this makes no difference that matters, whatever the weight up to 0.7.
 5. Results below 0.2, or more than 0.15 below the best, are left out.
 
@@ -133,7 +134,7 @@ A score depends on the question and on that one memory. There are no word statis
 
 What remains, stated plainly:
 
-- **While a long backlog is worked through** (search by meaning was just turned on, or the node restored), unreadable memories are part of the queue. So they influence *when* a caller's results change from words to meaning, once.
+- **While a long backlog is worked through**, unreadable memories are part of the queue, and so can influence *when* a caller's results change from words to meaning. This is so after search by meaning was turned on or the node restored. An agent can also bring it about: it proposes several long memories of its own that are accepted at once, and watches when a search finds them by meaning. The caller's own searches work through its backlog too, so it is short, whatever else is waiting. In four trials with the real model the change came 0.8 and 1.8 s after the thread started without unreadable memories, and 0 and 1.3 s with three long ones. That is too few to call the difference gone; what an agent could learn is that something was accepted within the last minute.
 - **Time.** As today, a search takes longer when the store is larger, because the node decrypts every accepted memory. Search by meaning adds time only for readable ones.
 - **New vectors are never worked out on the thread that answers a caller**, except those of memories this caller may read. The first version of the prototype worked them all out there, and an agent could feel it: its connection paused for 29 to 286 ms, by the length of a health memory it may not read. Now a separate thread does it, and it is started every minute whether or not there is anything to do. In 42 trials the longest pause was 10 ms (middle value) when nothing was added, 10 ms for a short unreadable memory and 12 ms for a long one. That thread costs about 65 ms of processor time a minute in each process.
 
@@ -189,7 +190,7 @@ Listing the pairs takes 0.2 s for 1,000 memories and 4 to 20 s for 5,000, depend
 
 ## 8. What is in the prototype, and what integration needs
 
-**In the prototype** (`src/meaning/`, with changes in `store.ts`, `node.ts`, `owner.ts` and `cli.ts`): everything described above except the items below. `test/meaning.test.ts` covers sections 3 to 7 with a stand-in for the model, so the tests download nothing. The encoder itself is checked only by `bench/check-encoder.ts`, which needs the model.
+**In the prototype** (`src/meaning/`, with changes in `store.ts`, `node.ts`, `owner.ts` and `cli.ts`): everything described above except the items below. `test/meaning.test.ts` covers sections 3 to 7 with a stand-in for the model, so the tests download nothing. The encoder itself, and the separate thread storing real vectors, are checked only with the model: by `bench/check-encoder.ts`, and by hand.
 
 **Before it can ship:**
 
@@ -212,4 +213,5 @@ Listing the pairs takes 0.2 s for 1,000 memories and 4 to 20 s for 5,000, depend
 - **The download** was made once with `meaning on`, from Hugging Face, over one connection (9 seconds, both hashes right). Refusals of a wrong, a too large and a missing file are tested with made-up answers.
 - **Speed at 100 to 5,000 memories** was measured with random vectors of the right size, which take the same time to compare as real ones.
 - **No script repeats** the sqlite-vec test, the package sizes, the memory of `serve`, the pauses an agent sees, or the run inside the Mac app. They were done by hand.
+- **Search by words has ties.** Memories with equal scores come in an order that differs from run to run, which moves its figures by up to a point (34% or 33% in section 1).
 - **The model is the work of one author.** Its quality here is what we measured, not a reputation. Pinning and keeping a copy cover its disappearance, not a flaw we did not find.

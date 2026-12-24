@@ -94,14 +94,18 @@ export class Encoder implements Embedder {
 
   constructor(id: string, modelPath: string, vocabPath: string) {
     this.id = id;
-    this.vocab = new Vocab(vocabPath);
-    const fd = openSync(modelPath, 'r');
+    // First, because `current` goes by this file: if the model is replaced while the rest is read, it says so.
+    this.table = new TokenTable(modelPath);
+    let fd: number | undefined;
     try {
-      const all = new Map(tensors(fd).map((t) => [t.name, t]));
+      this.vocab = new Vocab(vocabPath);
+      if (this.table.rows !== this.vocab.size || this.table.dims !== HIDDEN) throw new Error('The vocabulary does not belong to this model');
+      const from = fd = openSync(modelPath, 'r');
+      const all = new Map(tensors(from).map((t) => [t.name, t]));
       const read = (name: string, ...dims: number[]): Float32Array => {
         const t = all.get(name);
         if (!t || t.dims.join() !== dims.join()) throw new Error('The model file is not the expected model');
-        return floats(fd, t);
+        return floats(from, t);
       };
       // The matrices have generated names; their numbers follow the order in which the layers use them.
       const names = [...all.keys()].filter((n) => n.startsWith('onnx::MatMul_')).sort((a, b) => Number(a.slice(13)) - Number(b.slice(13)));
@@ -116,13 +120,11 @@ export class Encoder implements Embedder {
         up: matrix(read(names[4 * l + 2], HIDDEN, 2 * INNER), HIDDEN, 2 * INNER),
         down: matrix(read(names[4 * l + 3], INNER, HIDDEN), INNER, HIDDEN),
       }));
-    } finally {
-      closeSync(fd);
-    }
-    this.table = new TokenTable(modelPath);
-    if (this.table.rows !== this.vocab.size || this.table.dims !== HIDDEN) {
+    } catch (err) {
       this.table.close();
-      throw new Error('The vocabulary does not belong to this model');
+      throw err;
+    } finally {
+      if (fd !== undefined) closeSync(fd);
     }
     // The rotation of each pair of numbers at each position.
     const half = HEAD / 2;
@@ -214,6 +216,10 @@ export class Encoder implements Embedder {
         for (let i = 0; i < HEAD; i++) out[o + i] += f * qkv[v + i];
       }
     }
+  }
+
+  current(): boolean {
+    return this.table.current();
   }
 
   close(): void {

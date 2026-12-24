@@ -2,7 +2,7 @@
 // protobuf message; only the position of its tensors is parsed, and nothing in it is executed. The
 // rows of the large table of token vectors are read when a token needs them, so that the table does
 // not have to be held in memory by every process.
-import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
+import { closeSync, fstatSync, openSync, readSync, statSync } from 'node:fs';
 
 /** A tensor stored in the file, by where its bytes are. */
 export interface TensorAt {
@@ -101,12 +101,14 @@ export function floats(fd: number, t: TensorAt): Float32Array {
 export class TokenTable {
   readonly rows: number;
   readonly dims: number;
+  private readonly path: string;
   private readonly fd: number;
   private readonly offset: number;
   private readonly scales: Float32Array;
   private readonly buf: Int8Array;
 
   constructor(path: string) {
+    this.path = path;
     this.fd = openSync(path, 'r');
     try {
       const all = tensors(this.fd);
@@ -131,6 +133,16 @@ export class TokenTable {
     if (readSync(this.fd, this.buf, 0, this.dims, this.offset + token * this.dims) !== this.dims) throw new Error('The model file is damaged');
     const scale = this.scales[token];
     for (let i = 0; i < sum.length; i++) sum[i] += this.buf[i] * scale;
+  }
+
+  /** Whether the path still names the file that is open here. A model that was replaced is another file. */
+  current(): boolean {
+    try {
+      const [open, there] = [fstatSync(this.fd), statSync(this.path)];
+      return open.ino === there.ino && open.dev === there.dev;
+    } catch {
+      return false;
+    }
   }
 
   close(): void {

@@ -5,7 +5,7 @@
 // revision and must have exactly the hash below; a file that does not is deleted unread. The files
 // hold numbers and a word list. Nothing in them is executed.
 import { createHash } from 'node:crypto';
-import { closeSync, copyFileSync, fsyncSync, mkdirSync, mkdtempSync, openSync, readdirSync, readSync, renameSync, rmSync, statSync, writeSync } from 'node:fs';
+import { chmodSync, closeSync, copyFileSync, fsyncSync, mkdirSync, mkdtempSync, openSync, readdirSync, readSync, renameSync, rmSync, statSync, writeSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Embedder } from './embedder.ts';
 import { MODEL_FILE, openEncoder, VOCAB_FILE } from './encoder.ts';
@@ -68,13 +68,14 @@ export function isInstalled(home: string, spec: ModelSpec = MODEL): boolean {
   return kept(spec).every((f) => { try { return statSync(join(modelDir(home, spec), f.name)).size === f.bytes; } catch { return false; } });
 }
 
-/** Whether both files are exactly the expected ones. Takes a moment. */
+/** Whether both files can be read and are exactly the expected ones. Takes a moment. */
 export function isIntact(home: string, spec: ModelSpec = MODEL): boolean {
-  return isInstalled(home, spec) && kept(spec).every((f) => sha256File(join(modelDir(home, spec), f.name)) === f.sha256);
+  return isInstalled(home, spec) && kept(spec).every((f) => { try { return sha256File(join(modelDir(home, spec), f.name)) === f.sha256; } catch { return false; } });
 }
 
 function check(folder: string, file: Sized): void {
   const path = join(folder, file.name);
+  chmodSync(path, 0o600); // A copy has the mode of its source, which may be read-only.
   if (statSync(path).size !== file.bytes || sha256File(path) !== file.sha256) throw new ModelError(`${file.name} is not the expected file. Nothing was installed.`);
   // On the disk before the folder gets its name: a power cut must not leave a model that only looks complete.
   const fd = openSync(path, 'r+');
@@ -89,6 +90,11 @@ function leftovers(home: string, spec: ModelSpec): string[] {
   } catch {
     return [];
   }
+}
+
+/** When something in the folder was last written, the pieces of a long download included. */
+function lastWrite(dir: string): number {
+  return Math.max(...[dir, ...readdirSync(dir).map((n) => join(dir, n))].map((p) => statSync(p).mtimeMs));
 }
 
 async function download(file: ModelFile, target: string, get: typeof fetch, onProgress?: (bytes: number) => void): Promise<void> {
@@ -123,7 +129,7 @@ export async function installModel(home: string, opts: { from?: string; spec?: M
   const dir = modelDir(home, spec);
   mkdirSync(dirname(dir), { recursive: true, mode: 0o700 });
   // What a stopped install left behind. A younger folder may belong to one that is still at work.
-  for (const old of leftovers(home, spec)) try { if (Date.now() - statSync(old).mtimeMs > 60 * 60 * 1000) rmSync(old, { recursive: true, force: true }); } catch { /* it is gone */ }
+  for (const old of leftovers(home, spec)) try { if (Date.now() - lastWrite(old) > 60 * 60 * 1000) rmSync(old, { recursive: true, force: true }); } catch { /* it is gone */ }
   const staging = mkdtempSync(`${dir}.new-`);
   try {
     for (const file of [spec.files.tokenizer, spec.files.model]) {

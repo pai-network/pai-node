@@ -673,8 +673,8 @@ export class PaiNode {
     readableTime('since', args.since);
     const sinceMs = args.since !== undefined ? Date.parse(args.since) : undefined;
     // The access rules come first: only what this caller may read is ever scored, by words or by meaning.
-    const readable = this.readable(access).filter((m) => inScope(m) && (sinceMs === undefined || Date.parse(m.updated_at) > sinceMs));
-    const hits = this.meaning?.rank(args.query, readable) ?? matchWords(args.query, readable);
+    const readable = (): Memory[] => this.readable(access).filter((m) => inScope(m) && (sinceMs === undefined || Date.parse(m.updated_at) > sinceMs));
+    const hits = this.meaning?.rank(args.query, readable) ?? matchWords(args.query, readable());
     return { notice: NOTICE, items: hits.slice(0, limit).map((h) => ({ score: h.score, memory: this.view(h.m) })), more: hits.length > limit };
   }
 

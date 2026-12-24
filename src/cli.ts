@@ -978,6 +978,8 @@ async function main(): Promise<void> {
       }
       case 'memory similar': {
         if (!n.node.meaning?.enabled()) throw new UsageError('This needs search by meaning: pai-node meaning on');
+        const { missing } = n.node.meaning.status();
+        if (missing > 0) out(`Working through ${missing} memories first, about 0.1 s each. If another PAI process is at it, this waits for it…`);
         const left = await workThrough(n.node.meaning);
         const pairs = owner.similarPairs();
         if (left > 0) out(`${left} memories are not worked through yet, and were not compared.`);
@@ -998,12 +1000,14 @@ async function main(): Promise<void> {
           out(`Model: ${MODEL.name}, ${MODEL.license} license, ${Math.round(bytes / 1e6)} MB, from ${MODEL.source}`);
           await confirm(flags.from ? `Copy it from ${resolve(flags.from)} and turn on search by meaning?` : 'Download it and turn on search by meaning? The site sees your IP address and nothing else about you.');
           await installModel(home, flags.from ? { from: resolve(flags.from) } : {});
+          meaning.startOver();
         }
         meaning.turnOn();
         n.node.audit('user', 'owner.meaning.on', [], 'ok');
         const { missing } = meaning.status();
         if (missing > 0) out(`On. Working through ${missing} memories, about 0.1 s each…`);
         const left = await workThrough(meaning);
+        if (!meaning.enabled()) throw new UsageError('Search by meaning was turned off meanwhile. It is off.');
         if (left > 0) out(`${left} memories are not worked through yet. "pai-node meaning status" shows when they are.`);
         out('Search by meaning is on. New memories are worked through while a PAI process runs.');
         break;
@@ -1018,7 +1022,7 @@ async function main(): Promise<void> {
       case 'meaning status': {
         const s = n.node.meaning!.status();
         if (!s.on) out('Search by meaning is off. Search matches words.');
-        else if (!s.model) out(`Search by meaning is on, but the model in ${modelDir(home)} is missing or damaged. Search matches words until you run "pai-node meaning on" again.`);
+        else if (!s.model || !isIntact(home)) out(`Search by meaning is on, but the model in ${modelDir(home)} is missing or damaged. Run "pai-node meaning on" again. Until then search ${s.model ? 'may miss memories' : 'matches words'}.`);
         else out(`Search by meaning is on, with ${MODEL.name}. ${s.missing === 0 ? 'Every memory is worked through.' : `${s.missing} memories are not worked through yet.`}`);
         break;
       }

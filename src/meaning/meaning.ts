@@ -12,8 +12,8 @@ const LEASE = 'meaning_lease';
 const LEASE_MS = 60_000;
 /** The model is let go when nothing has used it for this long. Opening it again takes about 0.2 s. */
 const IDLE_MS = 5 * 60_000;
-/** A search works out up to this many characters of missing vectors itself: about half a second for ordinary memories. */
-const CATCH_UP_CHARS = 600;
+/** A search works out up to this much of the missing vectors itself: about half a second for ordinary memories. */
+const CATCH_UP = { chars: 600, memories: 30 };
 
 export class Meaning {
   private readonly store: Store;
@@ -47,6 +47,11 @@ export class Meaning {
     this.store.setSetting(SETTING, true);
   }
 
+  /** After the model was replaced: what the damaged one made is not to be trusted. */
+  startOver(): void {
+    this.store.clearVectors();
+  }
+
   /** Turns it off and deletes every vector. */
   turnOff(): void {
     this.store.tx(() => {
@@ -63,6 +68,7 @@ export class Meaning {
       return undefined;
     }
     this.lastUse = performance.now();
+    if (this.embedder?.current?.() === false) this.close(); // It was replaced, because it was damaged for example.
     return this.embedder ??= this.open();
   }
 
@@ -75,28 +81,33 @@ export class Meaning {
   /**
    * Ranks memories for a query, or returns undefined if search by meaning is
    * off or the model cannot be used: then the node matches words, as without
-   * it. `readable` holds only memories the caller may read and that the search
+   * it. `read` gives only memories the caller may read and that the search
    * covers. The access rules come first, and nothing in here ever sees another
-   * memory.
+   * memory. The model runs before `read`, not after it: that takes a moment,
+   * in which another process may forget a memory.
    *
-   * Either every one of them is ranked by meaning or none is. A few that have
-   * no vector yet are worked out on the spot; while many are missing (search by
+   * Either every one of them is ranked by meaning or none is. Each search works
+   * out a few missing vectors on the spot; while more are missing (search by
    * meaning was just turned on, or the node restored), words are matched.
    */
-  rank(query: string, readable: Memory[]): { score: number; m: Memory }[] | undefined {
-    if (readable.length === 0 || !this.enabled()) return undefined;
-    const vectors = this.vectors(readable);
-    const missing = readable.filter((m) => !vectors.has(m.id));
-    if (missing.reduce((n, m) => n + m.content.length, 0) > CATCH_UP_CHARS) return undefined;
+  rank(query: string, read: () => Memory[]): { score: number; m: Memory }[] | undefined {
+    if (!this.enabled()) return undefined;
     let asked: Float32Array;
+    let readable: Memory[];
+    let vectors: Map<string, Float32Array>;
     try {
       const model = this.model();
       if (!model) return undefined;
       asked = embedOrThrow(model, query);
-      for (const { memory, seen } of missing.length > 0 ? this.store.withoutVector(this.id, missing.length, missing.map((m) => m.id)) : []) {
-        const packed = pack(embedOrThrow(model, memory.content));
-        vectors.set(memory.id, unpack(packed));
-        try { this.put(memory.id, seen, packed); } catch { /* the store is busy: the thread stores it later */ }
+      readable = read();
+      vectors = this.vectors(readable);
+      const missing = readable.filter((m) => !vectors.has(m.id));
+      if (missing.length > 0) {
+        const made = this.catchUp(model, missing);
+        readable = read();
+        vectors = this.vectors(readable);
+        for (const m of readable) if (!vectors.has(m.id) && made.get(m.id)?.content === m.content) vectors.set(m.id, made.get(m.id)!.vector);
+        if (readable.some((m) => !vectors.has(m.id))) return undefined;
       }
     } catch {
       this.close(); // The model's file was taken away, or it is damaged.
@@ -104,11 +115,25 @@ export class Meaning {
     }
     const words = contentWords(query);
     const hits = readable.map((m) => {
-      const v = vectors.get(m.id);
-      return { score: score(v ? cosine(asked, v) : 0, wordShare(words, contentWords(allText(m)))), m };
+      return { score: score(cosine(asked, vectors.get(m.id)!), wordShare(words, contentWords(allText(m)))), m };
     });
     hits.sort((a, b) => b.score - a.score || Date.parse(b.m.updated_at) - Date.parse(a.m.updated_at) || (a.m.id < b.m.id ? -1 : 1));
     return cut(hits);
+  }
+
+  /** Works out some of these memories' vectors, at least one, and stores them if the store is free. */
+  private catchUp(model: Embedder, missing: Memory[]): Map<string, { content: string; vector: Float32Array }> {
+    const made = new Map<string, { content: string; vector: Float32Array }>();
+    let [chars, free] = [0, true];
+    for (const { memory, seen } of this.store.withoutVector(this.id, CATCH_UP.memories, missing.map((m) => m.id))) {
+      chars += memory.content.length;
+      if (chars > CATCH_UP.chars && made.size > 0) break;
+      const packed = pack(embedOrThrow(model, memory.content));
+      made.set(memory.id, { content: memory.content, vector: unpack(packed) });
+      // A busy store makes each write wait for seconds. After the first the thread is left to store the rest.
+      if (free) try { this.put(model, memory.id, seen, packed); } catch { free = false; }
+    }
+    return made;
   }
 
   /**
@@ -123,7 +148,11 @@ export class Meaning {
     if (this.embedder && performance.now() - this.lastUse > IDLE_MS) this.close();
     if (this.filling || !this.startWorker || !this.enabled()) return;
     this.filling = true;
-    this.startWorker(() => { this.filling = false; });
+    try {
+      this.startWorker(() => { this.filling = false; });
+    } catch {
+      this.filling = false; // No thread could be started. The next minute tries again.
+    }
   }
 
   /**
@@ -157,13 +186,16 @@ export class Meaning {
     if (!next || !this.holdLease()) return false;
     const model = this.model();
     if (!model) return false;
-    return this.put(next.memory.id, next.seen, pack(embedOrThrow(model, next.memory.content)));
+    return this.put(model, next.memory.id, next.seen, pack(embedOrThrow(model, next.memory.content)));
   }
 
-  /** Returns false if another process has turned this off meanwhile, and deleted every vector. */
-  private put(id: string, seen: Uint8Array, vector: Int8Array): boolean {
+  /**
+   * Returns false if another process has turned this off or replaced the model
+   * meanwhile, and deleted every vector.
+   */
+  private put(model: Embedder, id: string, seen: Uint8Array, vector: Int8Array): boolean {
     return this.store.tx(() => {
-      if (!this.enabled()) return false;
+      if (!this.enabled() || model.current?.() === false) return false;
       this.store.putVector(id, seen, this.id, vector);
       return true;
     });
