@@ -89,7 +89,7 @@ class _HomePageState extends State<HomePage> {
                 builder: (context, _) => ListView(
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
                   children: [
-                    if (pai.startedOver) const _Notice('What was stored on this phone could not be opened, so it was deleted. Please pair again.'),
+                    if (pai.startedOver) const _Notice('What was stored on this phone could not be opened, so it was deleted. Remove this app under Devices in PAI on your computer, and pair again.'),
                     if (pai.problem != null) _Notice(pai.problem!),
                     switch (pai.status) {
                       'paired' => _Paired(pai: pai, say: _say),
@@ -120,6 +120,8 @@ class _Failed extends StatelessWidget {
         padding: const EdgeInsets.all(24),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Text('The stored state could not be opened.\n$error', textAlign: TextAlign.center),
+          const SizedBox(height: 12),
+          const Text('If this does not pass, remove the app, install it again and pair again.', textAlign: TextAlign.center),
           const SizedBox(height: 12),
           FilledButton(onPressed: retry, child: const Text('Try again')),
         ]),
@@ -172,8 +174,11 @@ class _UnpairedState extends State<_Unpaired> {
 
   Future<void> _run(Future<String?> Function() action) async {
     setState(() => _busy = true);
-    widget.say(await action());
-    if (mounted) setState(() => _busy = false);
+    try {
+      widget.say(await action());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _scan() async {
@@ -251,6 +256,7 @@ class _PairedState extends State<_Paired> {
   static const Map<String, String> _kinds = {'preference.food': 'Food', 'preference.travel': 'Travel', 'goal.fitness': 'Fitness goal', 'schedule.habits': 'Habit'};
   final _content = TextEditingController();
   String _category = _kinds.keys.first;
+  bool _sending = false;
 
   @override
   void dispose() {
@@ -264,10 +270,15 @@ class _PairedState extends State<_Paired> {
     final composing = _content.value.composing;
     if (composing.isValid && !composing.isCollapsed) return widget.say('Choose the word on the keyboard first.');
     final text = _content.text.trim();
-    if (text.isEmpty) return;
-    final trouble = await widget.pai.propose(_category, text);
-    if (trouble == null) _content.clear();
-    widget.say(trouble ?? 'Sent to your PAI. It decides whether to save it.');
+    if (text.isEmpty || _sending) return;
+    setState(() => _sending = true); // sending can take a while, and a second tap would propose it twice
+    try {
+      final trouble = await widget.pai.propose(_category, text);
+      if (trouble == null && _content.text.trim() == text) _content.clear();
+      widget.say(trouble ?? 'Sent to your PAI. It decides whether to save it.');
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
   }
 
   Future<void> _forget(Map<String, dynamic> memory) async => widget.say(await widget.pai.forget(memory['id'] as String) ?? 'Asked your PAI to forget it.');
@@ -310,7 +321,7 @@ class _PairedState extends State<_Paired> {
           onSubmitted: (_) => _propose(),
           decoration: const InputDecoration(labelText: 'One short sentence about you', hintText: 'Prefers window seats.', border: OutlineInputBorder()),
         ),
-        FilledButton(key: const Key('propose'), onPressed: _propose, child: const Text('Send to my PAI')),
+        FilledButton(key: const Key('propose'), onPressed: _sending ? null : _propose, child: Text(_sending ? 'Sending' : 'Send to my PAI')),
         const SizedBox(height: 12),
         TextButton(key: const Key('disconnect'), onPressed: () async => widget.say(await pai.disconnect()), child: const Text('Disconnect this app')),
       ],

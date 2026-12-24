@@ -14,15 +14,17 @@ class StaleStateError implements Exception {
   String toString() => 'The stored state was changed by another instance.';
 }
 
-/// The stored file cannot be opened with the key that was given: it was sealed
-/// with another key, it was changed, or it is not sealed at all.
+/// The stored file cannot be opened with the key that was given, or without
+/// one: it was sealed with another key, it was changed, it is not sealed
+/// although a key was given, or it is sealed and none was given.
 ///
-/// An app sees this when its data came back from a backup or from another
-/// phone and the key, which stays in the old phone's key store, did not. The
-/// state is then lost for good. Delete the file and pair again.
+/// An app that always gives its key sees this when its data came back from a
+/// backup or from another phone and the key, which stays in the old phone's
+/// key store, did not. The state is then lost for good. Delete the file and
+/// pair again.
 class SealedStateError implements Exception {
   @override
-  String toString() => 'The stored state cannot be opened with this key.';
+  String toString() => 'The stored state cannot be opened with this key, or needs one.';
 }
 
 /// The state holds private keys: store it as you would store any credential.
@@ -78,8 +80,11 @@ class MemoryStorage implements DeviceStorage {
 /// - With a [key] of 32 bytes the file is encrypted (XChaCha20-Poly1305).
 ///   Without one it is not. A phone app gives one, and keeps it in the
 ///   Keychain or in a key store backed by the Android Keystore, never beside
-///   the file. With a wrong key, or for a file that is not sealed, [load] and
-///   [save] throw [SealedStateError].
+///   the file. With a wrong key, without a key for a sealed file, and with a
+///   key for a file that is not sealed, [load] and [save] throw
+///   [SealedStateError] and leave the file as it is. To seal a state that was
+///   kept without a key, load it without one and save it with one at a new
+///   path, then delete the old file.
 class FileStorage implements DeviceStorage {
   FileStorage(String path, {Uint8List? key})
       : _file = File(path).absolute,
@@ -97,20 +102,25 @@ class FileStorage implements DeviceStorage {
     final key = _key;
     if (key == null) return utf8Bytes(text);
     final nonce = randomBytes(_nonceBytes);
-    return Uint8List.fromList([..._sealMark, ...nonce, ...aeadEncrypt(utf8Bytes(text), _sealMark, nonce, key)]);
+    final sealed = aeadEncrypt(utf8Bytes(text), _sealMark, nonce, key);
+    return Uint8List(_sealMark.length + _nonceBytes + sealed.length)
+      ..setAll(0, _sealMark)
+      ..setAll(_sealMark.length, nonce)
+      ..setAll(_sealMark.length + _nonceBytes, sealed);
   }
 
   String _decode(Uint8List bytes) {
     final key = _key;
-    if (key == null) return utf8.decode(bytes);
     final start = _sealMark.length + _nonceBytes;
+    var marked = bytes.length >= start;
+    for (var i = 0; marked && i < _sealMark.length; i++) {
+      marked = bytes[i] == _sealMark[i];
+    }
+    if (marked != (key != null)) throw SealedStateError();
+    if (key == null) return utf8.decode(bytes);
     try {
-      if (bytes.length < start) throw SealedStateError();
-      for (var i = 0; i < _sealMark.length; i++) {
-        if (bytes[i] != _sealMark[i]) throw SealedStateError();
-      }
       return utf8.decode(aeadDecrypt(Uint8List.sublistView(bytes, start), _sealMark, Uint8List.sublistView(bytes, _sealMark.length, start), key));
-    } on Object {
+    } on Exception {
       throw SealedStateError();
     }
   }

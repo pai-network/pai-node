@@ -159,6 +159,8 @@ void main() {
       final other = FileStorage(path, key: randomBytes(32));
       await expectLater(other.load(), refused);
       await expectLater(other.save({'rev': 2}), refused);
+      // Without a key it says so too, and does not hand out bytes that are no state.
+      await expectLater(FileStorage(path).load(), refused);
       expect(File(path).readAsBytesSync(), sealed);
       for (final at in [0, 20, sealed.length - 1]) {
         File(path).writeAsBytesSync([...sealed]..[at] ^= 1);

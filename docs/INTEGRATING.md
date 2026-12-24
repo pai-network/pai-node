@@ -226,7 +226,7 @@ The token is what makes this safe when two parts of your service sync the same u
 | `grants` | `grants` | Your access changed. |
 | `result` | `ref`, `results` | The node's answer to a proposal or a forget request (section 8). |
 | `node_moved` | `cert_seq` | The person's node moved to a new computer. Nothing to do: the SDK followed it. |
-| `unpaired` | | The person removed your product. The cache is already empty; a `purge` with `"all"` comes just before it. Delete your own copies, then call `handled(token)`: the SDK then tells the node it is done, and deletes its keys and its inbox. |
+| `unpaired` | | The person removed your product. The cache is already empty; a `purge` with `"all"` comes just before it. Delete your own copies, then call `handled(token)`: the SDK then tells the node it is done, and deletes its keys and its inbox. If the relay cannot be reached at that moment, the next `sync()` does it. So keep syncing, although the status is already `unpaired`, until a sync returns no events and no `problem`; otherwise the person's node keeps showing that your product has not confirmed. |
 | `cache_stale` | | Nothing has been heard from the person's node, in order, for 7 days. **Stop using every copy of this user's memories** until `cache_current` arrives. `memories()`, `search()` and `context()` return nothing meanwhile. Proposals are still queued. |
 | `cache_current` | | The node was heard from again. Use `memories()` to read the current state. |
 | `unanswered` | `ref` | A proposal or forget request got no answer in 30 days. Its outcome is unknown. |

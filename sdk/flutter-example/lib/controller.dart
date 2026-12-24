@@ -29,9 +29,9 @@ class PaiController extends ChangeNotifier with WidgetsBindingObserver {
       devMap: devMap,
       defaultRelay: defaultRelay,
     );
-    final controller = PaiController._(device, await OwnCopy.open(storage.ownCopy), startedOver: storage.startedOver);
+    final controller = PaiController._(device, await OwnCopy.open(storage.ownCopy, device), startedOver: storage.startedOver);
     WidgetsBinding.instance.addObserver(controller);
-    unawaited(controller.sync());
+    if (controller._inFront) unawaited(controller.sync());
     return controller;
   }
 
@@ -42,8 +42,15 @@ class PaiController extends ChangeNotifier with WidgetsBindingObserver {
   final bool startedOver;
 
   Timer? _next;
-  bool _inFront = true;
+  // The app may have left the screen while the state was being opened.
+  bool _inFront = switch (WidgetsBinding.instance.lifecycleState) { AppLifecycleState.paused || AppLifecycleState.hidden || AppLifecycleState.detached => false, _ => true };
   bool _closed = false;
+
+  /// The last sync left something to do: events came, or there was a problem.
+  bool _unfinished = false;
+
+  /// The relay answered the last sync with a refusal, for example because it was asked too often.
+  bool _refused = false;
 
   /// What happened, newest first, for the person to follow. No memory text goes in here.
   final List<String> log = [];
@@ -56,6 +63,9 @@ class PaiController extends ChangeNotifier with WidgetsBindingObserver {
   List<Map<String, dynamic>> get memories => _device.memories();
   List<Map<String, dynamic>> get grants => _device.grants;
   OwnCopy get ownCopy => _ownCopy;
+
+  /// What the app may use of its own copy at this moment.
+  List<Map<String, dynamic>> get usableCopies => _ownCopy.usable(_device);
 
   /// What the app would put in front of its model.
   String get promptText => _device.context(limit: 20);
@@ -78,10 +88,13 @@ class PaiController extends ChangeNotifier with WidgetsBindingObserver {
 
   void _schedule() {
     _next?.cancel();
-    if (!_inFront || _closed || status == 'unpaired') return;
+    if (!_inFront || _closed) return;
+    // An app that was removed still has to tell the node that it deleted everything. Until that has arrived the
+    // SDK keeps trying, once per sync. It is done when a sync brings no event and no problem.
+    if (status == 'unpaired' && !_unfinished) return;
     // Every few seconds while the person waits for something to happen on this screen. A real app syncs when it
     // comes to the front, when a conversation starts, and once a day; it has no reason to do it this often.
-    _next = Timer(Duration(seconds: status == 'waiting' ? 3 : 10), sync);
+    _next = Timer(Duration(seconds: _refused ? 60 : status == 'waiting' ? 3 : 10), sync);
   }
 
   /// Fetches what is new, acts on it, and only then tells the SDK that it was acted on.
@@ -89,18 +102,18 @@ class PaiController extends ChangeNotifier with WidgetsBindingObserver {
     _next?.cancel();
     try {
       await _handle(await _device.sync());
-    } on DeviceError catch (error) {
-      problem = error.message;
-    } on FileSystemException catch (error) {
-      // A full disk, for one. Nothing was confirmed to the relay, so the next sync starts from the same place.
-      problem = 'This phone could not store the change: ${error.message}';
-    } finally {
-      _changed();
-      _schedule();
+    } on Object catch (error) {
+      // A full disk, for one. The events were not confirmed, so the next sync brings them again.
+      problem = _inWords(error);
+      _unfinished = true;
     }
+    _changed();
+    _schedule();
   }
 
   Future<void> _handle(SyncResult result) async {
+    _unfinished = result.events.isNotEmpty || result.problem != null;
+    _refused = result.problem?.startsWith('relay_') ?? false;
     await _ownCopy.apply(result.events, _device);
     for (final event in result.events) {
       final line = _describe(event);
@@ -112,6 +125,7 @@ class PaiController extends ChangeNotifier with WidgetsBindingObserver {
     problem = switch (result.problem) {
       null => null,
       'unreachable' => 'The relay cannot be reached. Trying again.',
+      'events_not_handled' => 'There is more to fetch. Going on.',
       final other => 'The relay did not accept the request ($other). Trying again.',
     };
   }
@@ -144,24 +158,35 @@ class PaiController extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<String?> forget(String id) => _attempt(() => _device.forget(id: id));
 
-  /// Leaves on this side: keys, cache and own copy go. The owner removes the device on the node.
-  Future<String?> disconnect() => _attempt(() async => _handle(await _device.unpair()));
+  /// Leaves on this side: keys, cache and own copy go. The node is not told, so the person is: the owner removes
+  /// the device there.
+  Future<String?> disconnect() async {
+    final waiting = status == 'waiting';
+    final trouble = await _attempt(() async => _handle(await _device.unpair()));
+    if (trouble != null) return trouble;
+    return waiting ? 'Cancelled. If PAI on your computer still shows the request, decline it there.' : 'Disconnected. Now remove this app under Devices in PAI on your computer.';
+  }
 
   Future<String?> _attempt(Future<void> Function() action) async {
     String? trouble;
     try {
       await action();
-    } on DeviceError catch (error) {
-      trouble = error.message;
-    } on RelayError catch (error) {
-      trouble = error.status == 0 ? 'The relay could not be reached. Check the connection and try again.' : error.message;
-    } on FileSystemException catch (error) {
-      trouble = 'This phone could not store the change: ${error.message}';
+    } on Object catch (error) {
+      trouble = _inWords(error);
+      _unfinished = true; // if there were events in it, the next sync brings them again
     }
     _changed();
     _schedule();
     return trouble;
   }
+
+  static String _inWords(Object error) => switch (error) {
+        DeviceError() => error.message,
+        RelayError(status: 0) => 'The relay could not be reached. Check the connection and try again.',
+        RelayError() => error.message,
+        FileSystemException() => 'This phone could not store the change: ${error.message}',
+        _ => 'Something went wrong: $error',
+      };
 
   void _changed() {
     if (!_closed) notifyListeners();

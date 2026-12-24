@@ -13,7 +13,8 @@ class _ScanPageState extends State<ScanPage> {
   bool _done = false;
 
   void _found(BarcodeCapture capture) {
-    if (_done) return;
+    // The camera still runs while the page slides away. Leaving a second time would close the page behind it.
+    if (_done || !(ModalRoute.of(context)?.isCurrent ?? false)) return;
     for (final code in capture.barcodes) {
       final text = code.rawValue;
       if (text != null && text.trim().startsWith('pai-pair:')) {

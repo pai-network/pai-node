@@ -226,7 +226,7 @@ systemPrompt += "\n\n" + (await device.context(limit: 20))
 | `grants` | `grants` | 你的权限变了。 |
 | `result` | `ref`、`results` | 节点对一次提议或遗忘请求的答复（第 8 节）。 |
 | `node_moved` | `cert_seq` | 用户的节点搬到了新电脑。不需要做什么，SDK 已经跟过去了。 |
-| `unpaired` | | 用户移除了你的产品。缓存已经清空；在它之前会有一条 `"all"` 的 `purge`。请删除你自己保存的副本，然后调用 `handled(token)`：SDK 这时才告诉节点已完成，并删除自己的密钥和收件箱。 |
+| `unpaired` | | 用户移除了你的产品。缓存已经清空；在它之前会有一条 `"all"` 的 `purge`。请删除你自己保存的副本，然后调用 `handled(token)`：SDK 这时才告诉节点已完成，并删除自己的密钥和收件箱。如果这时连不上中继，会由下一次 `sync()` 完成。所以即使状态已经是 `unpaired`，也请继续同步，直到某一次既没有返回事件、也没有 `problem`；否则用户的节点会一直显示你的产品尚未确认。 |
 | `cache_stale` | | 已经 7 天没有按顺序收到用户节点的消息。在 `cache_current` 到来之前，**停止使用这个用户记忆的所有副本**。这期间 `memories()`、`search()` 和 `context()` 不返回任何内容。提议照常排队。 |
 | `cache_current` | | 又收到节点的消息了。用 `memories()` 读取当前状态。 |
 | `unanswered` | `ref` | 一条提议或遗忘请求 30 天没有得到答复，结果未知。 |

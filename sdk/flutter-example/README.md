@@ -16,7 +16,7 @@ It is there to be read and tried. It is not an app for the store, and there is n
 |---|---|
 | `lib/phone_storage.dart` | Where the state lives on a phone: a file sealed with a key, the key in the Keychain or the Android Keystore, both left out of backups, and what to do when the file and the key no longer belong together |
 | `lib/controller.dart` | When to sync, and the order that matters: act on the events, store the result, then call `handled` |
-| `lib/own_copy.dart` | A copy of memories outside the SDK, and deleting from it when a `purge` arrives |
+| `lib/own_copy.dart` | A copy of memories outside the SDK: deleting from it when a `purge` arrives, what to do when a save fails, and asking the SDK whether a memory may still be used |
 | `lib/scan_page.dart` | Scanning the QR code |
 | `ios/Runner/AppDelegate.swift` | Leaving the folder out of iCloud and computer backups |
 | `android/app/src/main/AndroidManifest.xml`, `res/xml/data_extraction_rules.xml` | The same on Android |
@@ -29,23 +29,55 @@ You need Flutter 3.47, Xcode and Node.js 24. In the repository root:
 npm ci && npm run build
 ```
 
-`sdk/tools/bench.mjs` starts a node and a relay in a new temporary folder, runs a command, and deletes the folder. The real node on your computer (`~/.pai-node`) is never touched. The automatic tests, end to end:
+Start a simulator, for example with `open -a Simulator`, and see its name with `flutter devices`.
+
+### The automatic tests
+
+`sdk/tools/bench.mjs` starts a node and a relay in a new temporary folder, runs a command, and deletes the folder. The real node on your computer (`~/.pai-node`) is never touched. In `sdk/flutter-example`, end to end:
 
 ```bash
-cd sdk/flutter-example
-node ../tools/bench.mjs -- flutter test integration_test/app_test.dart -d "iPhone 18 Pro" \
-  "--dart-define=PAI_RELAY_DEV_MAP={PAI_RELAY_DEV_MAP}" "--dart-define=PAI_BENCH_URL={PAI_BENCH_URL}" "--dart-define=PAI_BENCH_TOKEN={PAI_BENCH_TOKEN}"
+node ../tools/bench.mjs -- flutter test integration_test/app_test.dart -d "iPhone 18 Pro" "--dart-define-from-file={PAI_BENCH_FILE}"
 ```
 
 `integration_test/crypto_test.dart` runs the same way and checks that libsodium, as it is built into the app, computes what the reference implementation computes.
 
-To use the app yourself, start `node ../tools/bench.mjs` without a command. It prints one line with the settings and runs until you stop it. Start the app with the `PAI_RELAY_DEV_MAP` from that line, and give commands to that node from the repository root with the `home` from that line, for example `node dist/cli.js --home <home> device invite --code`. The simulator has no camera: type the code, with the relay `https://relay.pai.test`, or paste the text that starts with `pai-pair:` into the same field.
+The tests in `test/` need no simulator. They use the same node and relay, and check what the app does when something fails: a full disk, a relay that drops out at the wrong moment, damaged files, a key store that cannot answer.
+
+```bash
+node ../tools/bench.mjs -- flutter test test "--dart-define-from-file={PAI_BENCH_FILE}"
+```
+
+### Using the app yourself
+
+1. In one terminal, in the repository root, start the node and the relay. It prints one line with the settings and runs until you stop it with Ctrl-C:
+
+   ```bash
+   node sdk/tools/bench.mjs
+   ```
+
+2. In a second terminal, in `sdk/flutter-example`, start the app with the `PAI_RELAY_DEV_MAP` from that line:
+
+   ```bash
+   flutter run -d "iPhone 18 Pro" --dart-define=PAI_RELAY_DEV_MAP=<value from the line>
+   ```
+
+3. In a third one, in the repository root, give commands to that node. It needs the same setting, and the `home` from that line:
+
+   ```bash
+   export PAI_RELAY_DEV_MAP=<value from the line>
+   ```
+
+   ```bash
+   node dist/cli.js --home <home from the line> device invite --code
+   ```
+
+The simulator has no camera: type the code, with the relay `https://relay.pai.test`, or paste the text that starts with `pai-pair:` into the same field.
 
 ## Try it on your own phone
 
 **Nobody has done this yet.** The app has run in the iOS Simulator only. A release build for iPhones compiles; it has not been started on one. The Android project has not been built.
 
-First a node and a relay for trying things out, in a folder of their own:
+Build the node first, as above (`npm ci && npm run build`). All commands that start with `node` are for the repository root. The node and the relay for trying things out get a folder of their own:
 
 ```bash
 mkdir -p ~/pai-phone-test
@@ -87,11 +119,11 @@ A phone cannot reach a relay on your computer's own address: the SDK connects to
 
 6. In the node's page choose **Add a device**, scan the QR code with the app, and approve the request on the computer. Then try: suggest a memory in the app; forget one on the computer; close the app, change something on the computer, and open the app again; switch the phone to airplane mode and back.
 
-When you are done, choose **Disconnect this app**, stop the three programs, and delete `~/pai-phone-test`.
+When you are done, choose **Disconnect this app** and remove the app on the **Devices** page. Then stop the three programs and delete `~/pai-phone-test`.
 
 ### Android
 
-A cable is enough, with no tunnel: `adb` lets the phone reach a port of the computer. You need the Android SDK. Start the relay as in step 1, without `--trust-proxy`. The node gets a relay address that only stands for the local one:
+A cable is enough, with no tunnel: `adb` lets the phone reach a port of the computer. You need the Android SDK, and probably its NDK and CMake as well, because libsodium comes with native code. Start the relay as in step 1, without `--trust-proxy`. The node gets a relay address that only stands for the local one:
 
 ```bash
 export PAI_RELAY_DEV_MAP=https://relay.pai.test=http://127.0.0.1:4725
@@ -120,6 +152,7 @@ flutter run --release --dart-define=PAI_RELAY_DEV_MAP=https://relay.pai.test=htt
 On 2026-12-24, in the iOS Simulator (iPhone 18 Pro, iOS 27.2), against a node and a relay on the same Mac:
 
 - By the tests: pairing by invitation and by typed code, the first snapshot, a proposal, forgetting from both sides, the relay out of reach, the node moving to another computer, removal by the owner, a key that is gone, and libsodium inside the app.
+- By the tests that run on the computer: a disk that refuses a deletion, a relay that drops out while a removal is confirmed, a damaged or missing copy of the app's own, memories that became too old, a key store that cannot answer, a start in the background, and a QR code seen while the camera page closes.
 - By hand: approval while the app was in the background, an app killed and started again, an app updated over the installed one, typing with a Chinese input method, and the camera permission refused.
 
 Not checked: a real iPhone, any Android device, scanning a code with a camera, and a sync while the phone is locked.

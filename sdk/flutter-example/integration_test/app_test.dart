@@ -59,8 +59,9 @@ void main() {
     final (id, text) = await invite(code: code);
     await tester.enterText(find.byKey(const Key('code')), text);
     await tap(tester, find.byKey(const Key('connect')));
-    await until(tester, () => running!.status == 'waiting', 'the request was sent');
-    expect(shown('Approve it on your computer'), isTrue);
+    // The state says "waiting" from the moment the request is stored; the screen follows once it was sent.
+    await until(tester, () => shown('Approve it on your computer'), 'the request was sent');
+    expect(running!.status, 'waiting');
     for (var i = 0; !(await node(['device', 'requests'])).contains(id); i++) {
       expect(i, lessThan(60), reason: 'the node never saw the request');
       await tester.pump(const Duration(milliseconds: 200));
@@ -109,8 +110,10 @@ void main() {
     // Proposed on the phone, saved by the node, and back on the phone.
     await tester.enterText(find.byKey(const Key('content')), 'Prefers window seats.');
     await tap(tester, find.byKey(const Key('propose')));
+    await tester.tap(find.byKey(const Key('propose'))); // an impatient second tap sends nothing
     await until(tester, () => pai.log.contains('Your PAI answered: accepted'), 'the node accepted the proposal');
     await until(tester, () => pai.memories.any((m) => m['content'] == 'Prefers window seats.'), 'it came back');
+    expect(pai.log.where((line) => line.startsWith('Your PAI answered')), hasLength(1));
     expect(await node(['memory', 'list']), contains('Prefers window seats.'));
 
     // Forgotten on the computer: gone from the screen, from the SDK's cache and from the app's own copy,
