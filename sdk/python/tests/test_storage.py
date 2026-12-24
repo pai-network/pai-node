@@ -136,6 +136,33 @@ class Sqlite(unittest.TestCase):
             self.assertEqual(len(won), 1, f"revision {rev}")
             self.assertEqual(SqliteStorage(self.path, "u").load(), {"rev": rev, "by": won[0]})
 
+    def _bytes_on_disk(self):
+        out = b""
+        for name in sorted(os.listdir(self.dir.name)):
+            with open(os.path.join(self.dir.name, name), "rb") as f:
+                out += f.read()
+        return out
+
+    def test_what_a_save_replaces_or_a_delete_removes_is_gone_from_the_files(self):
+        from pai_device.sqlite_storage import SqliteStorage
+        storage = SqliteStorage(self.path, "u")
+        other = SqliteStorage(self.path, "other")
+        other.save({"rev": 1, "note": "KEPT-TEXT"})
+        # Long enough to need overflow pages, which are freed when the row shrinks.
+        for rev, word in [(1, "FORGOTTEN-ONE"), (2, "FORGOTTEN-TWO")]:
+            storage.save({"rev": rev, "memories": [f"{word} {i} " + "x" * 300 for i in range(60)]})
+        self.assertTrue(b"FORGOTTEN-TWO" in self._bytes_on_disk())
+        storage.save({"rev": 3, "memories": []})
+        found = self._bytes_on_disk()
+        self.assertFalse(b"FORGOTTEN-ONE" in found, "replaced text is still in the files")
+        self.assertFalse(b"FORGOTTEN-TWO" in found, "replaced text is still in the files")
+        storage.save({"rev": 4, "memories": ["FORGOTTEN-THREE " + "y" * 9000]})
+        storage.delete()
+        found = self._bytes_on_disk()
+        self.assertFalse(b"FORGOTTEN-THREE" in found, "replaced text is still in the files")
+        self.assertTrue(b"KEPT-TEXT" in found)
+        self.assertEqual(other.load(), {"rev": 1, "note": "KEPT-TEXT"})
+
     def test_a_device_works_on_it(self):
         from pai_device import PaiDevice
         from pai_device.sqlite_storage import SqliteStorage
