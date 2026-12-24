@@ -6,7 +6,7 @@
 // XChaCha20-Poly1305 sealed blobs, each bound to its table and row id.
 import { chmodSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import { b64u, blake2b, type DerivedKeys, open, seal } from './crypto.ts';
+import { b64u, blake2b, type DerivedKeys, open, openBytes, seal, sealBytes } from './crypto.ts';
 import type { AuditEntry, ForgetRequest, Grant, MemoryInternal, MemoryRecord, Principal, Status, Tombstone, Memory } from './model.ts';
 import { slotName, timestamp } from './model.ts';
 
@@ -74,6 +74,17 @@ CREATE TABLE IF NOT EXISTS link_outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, in
 -- last_sent_ms: when the result was last queued as a downlink message (0: never under the current node keys).
 CREATE TABLE IF NOT EXISTS link_results (device TEXT NOT NULL, ref TEXT NOT NULL, at_ms INTEGER NOT NULL, sealed BLOB NOT NULL, keep_until_ms INTEGER NOT NULL DEFAULT 0, last_sent_ms INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (device, ref));
 CREATE TABLE IF NOT EXISTS link_buffer (device TEXT NOT NULL, seq INTEGER NOT NULL, received_ms INTEGER NOT NULL, sealed BLOB NOT NULL, PRIMARY KEY (device, seq));
+-- Search by meaning: one sealed vector per accepted memory. A vector can be turned back into text, so it
+-- counts as the memory (spec 3.5). The two triggers are what ties it to the memory: whatever rewrites or
+-- deletes a memory's row, in any process and in any version of this program, deletes its vector in the
+-- same transaction. \`model\` names the model, never the content.
+CREATE TABLE IF NOT EXISTS vectors (memory_id TEXT PRIMARY KEY, model TEXT NOT NULL, sealed BLOB NOT NULL);
+CREATE TRIGGER IF NOT EXISTS vectors_follow_update AFTER UPDATE ON memories BEGIN DELETE FROM vectors WHERE memory_id = OLD.id; END;
+CREATE TRIGGER IF NOT EXISTS vectors_follow_delete AFTER DELETE ON memories BEGIN DELETE FROM vectors WHERE memory_id = OLD.id; END;
+-- Pairs of memories the owner was shown as near-duplicates and keeps apart. Ids only.
+CREATE TABLE IF NOT EXISTS kept_apart (a TEXT NOT NULL, b TEXT NOT NULL, PRIMARY KEY (a, b));
+CREATE TRIGGER IF NOT EXISTS kept_apart_follows AFTER UPDATE OF status ON memories WHEN NEW.status <> 'accepted' BEGIN DELETE FROM kept_apart WHERE a = OLD.id OR b = OLD.id; END;
+CREATE TRIGGER IF NOT EXISTS kept_apart_follows_delete AFTER DELETE ON memories BEGIN DELETE FROM kept_apart WHERE a = OLD.id OR b = OLD.id; END;
 `;
 
 interface MemoryRow {
@@ -112,6 +123,11 @@ export class TamperedError extends Error {
   constructor(what: string) {
     super(`The store was modified outside the node: ${what}`);
   }
+}
+
+/** One name for a pair of memories, whichever comes first. */
+export function pairKey(x: string, y: string): string {
+  return x < y ? `${x} ${y}` : `${y} ${x}`;
 }
 
 export class Store {
@@ -581,10 +597,11 @@ export class Store {
     this.tx(() => {
       this.db.prepare('UPDATE memories SET status = ?, source_id = NULL, slot_idx = NULL, updated_at_ms = ?, sealed = ?, lineage = ? WHERE id = ?')
         .run('forgotten', Date.parse(t.updated_at), seal(this.keys.record, `memories:${t.id}`, { tombstone: t, lineage }), lineage, t.id);
-      // Everything computed from the erased fields goes too (spec 3.5, step 2). This store keeps no search
-      // index, embedding or summary: search reads the sealed records. What it does keep is the slot index
-      // (cleared above) and, per device, a keyed fingerprint of the memory as it was sent. The row stays
-      // until the device has been told to delete; the fingerprint is erased now.
+      // Everything computed from the erased fields goes too (spec 3.5, step 2). The store keeps no word
+      // index and no summary. What it does keep is the slot index (cleared above); the vector of search by
+      // meaning (deleted by the trigger on this very update); and, per device, a keyed fingerprint of the
+      // memory as it was sent. That row stays until the device has been told to delete; the fingerprint is
+      // erased now.
       this.db.prepare("UPDATE link_sent SET stamp = '' WHERE memory_id = ?").run(t.id);
       this.erasedInTx = true;
       // A forgotten memory must be gone from the newest backup soon (spec 10.3).
@@ -654,6 +671,72 @@ export class Store {
   /** Ids of pending or quarantined proposals not touched since the cutoff. */
   staleProposalIds(cutoffMs: number): string[] {
     return (this.db.prepare("SELECT id FROM memories WHERE status IN ('pending', 'quarantined') AND updated_at_ms < ?").all(cutoffMs) as { id: string }[]).map((r) => r.id);
+  }
+
+  // ---- vectors of search by meaning ----------------------------------------
+
+  /** The accepted memories that have no vector of this model yet, newest first. `seen` names the state of the record that was read. */
+  withoutVector(model: string, limit: number): { memory: Memory; seen: Uint8Array }[] {
+    const rows = this.db.prepare(`SELECT ${MEMORY_COLUMNS} FROM memories m WHERE status = 'accepted' AND NOT EXISTS (SELECT 1 FROM vectors v WHERE v.memory_id = m.id AND v.model = ?) ORDER BY rowid DESC LIMIT ?`)
+      .all(model, limit) as unknown as MemoryRow[];
+    return rows.flatMap((r) => { const s = this.fromRow(r); return s.kind === 'memory' ? [{ memory: s.memory, seen: r.sealed }] : []; });
+  }
+
+  /**
+   * Stores the vector of a memory, if the memory is still what it was when its text was read. Working
+   * out a vector takes a moment, and another process may forget or change the memory meanwhile: its
+   * vector must not come in after it. Every write seals the record anew, so an equal \`sealed\` column
+   * means an unchanged record. Returns false if there was nothing to store it for.
+   */
+  putVector(id: string, seen: Uint8Array, model: string, vector: Int8Array): boolean {
+    const sealed = sealBytes(this.keys.meaning, `vectors:${model}:${id}`, new Uint8Array(vector.buffer, vector.byteOffset, vector.byteLength));
+    return this.db.prepare(
+      `INSERT INTO vectors (memory_id, model, sealed) SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM memories WHERE id = ? AND status = 'accepted' AND sealed = ?)
+       ON CONFLICT (memory_id) DO UPDATE SET model = excluded.model, sealed = excluded.sealed`,
+    ).run(id, model, sealed, id, seen).changes > 0;
+  }
+
+  /**
+   * The vectors of these memories under this model. Only theirs are opened. One that does not open (it was
+   * moved to another row, or edited) is dropped, and worked out again later.
+   */
+  vectorsOf(ids: ReadonlySet<string>, model: string): Map<string, Int8Array> {
+    const out = new Map<string, Int8Array>();
+    const broken: string[] = [];
+    for (const row of this.db.prepare('SELECT memory_id, sealed FROM vectors WHERE model = ?').iterate(model) as Iterable<{ memory_id: string; sealed: Uint8Array }>) {
+      if (!ids.has(row.memory_id)) continue;
+      try {
+        const bytes = openBytes(this.keys.meaning, `vectors:${model}:${row.memory_id}`, row.sealed);
+        out.set(row.memory_id, new Int8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength));
+      } catch {
+        broken.push(row.memory_id);
+      }
+    }
+    for (const id of broken) this.db.prepare('DELETE FROM vectors WHERE memory_id = ?').run(id);
+    return out;
+  }
+
+  countVectors(model: string): number {
+    return (this.db.prepare('SELECT COUNT(*) AS n FROM vectors WHERE model = ?').get(model) as { n: number }).n;
+  }
+
+  /** Deletes every vector, physically like a forgotten memory. */
+  clearVectors(): void {
+    this.tx(() => {
+      this.db.exec('DELETE FROM vectors');
+      this.erasedInTx = true;
+    });
+  }
+
+  /** Remembers that the owner keeps two similar memories apart. */
+  keepApart(x: string, y: string): void {
+    const [a, b] = pairKey(x, y).split(' ');
+    this.db.prepare("INSERT OR IGNORE INTO kept_apart (a, b) SELECT ?, ? WHERE (SELECT COUNT(*) FROM memories WHERE id IN (?, ?) AND status = 'accepted') = 2").run(a, b, a, b);
+  }
+
+  /** The pairs kept apart, as `pairKey` names them. */
+  keptApart(): Set<string> {
+    return new Set((this.db.prepare('SELECT a, b FROM kept_apart').all() as { a: string; b: string }[]).map((r) => pairKey(r.a, r.b)));
   }
 
   // ---- forget requests and the bulk limit ---------------------------------

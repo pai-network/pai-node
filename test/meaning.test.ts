@@ -1,0 +1,364 @@
+// Search by meaning and near-duplicates: what is stored, what forgetting removes, and what a caller can learn.
+// The tests use a stand-in for the model, so they need no download. The model itself is checked by bench/check-encoder.ts.
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, describe, it } from 'node:test';
+import { buildArchive, restoreArchive } from '../src/backup.ts';
+import { deriveKeys, randomBytes } from '../src/crypto.ts';
+import { type Embedder, normalize, pack } from '../src/meaning/embedder.ts';
+import { installModel, isInstalled, ModelError, type ModelSpec, modelDir } from '../src/meaning/model.ts';
+import { Store } from '../src/store.ts';
+import { DAY, iso, makeNode, rw, T0, type TestNode } from './helpers.ts';
+
+const dir = mkdtempSync(join(tmpdir(), 'pai-meaning-'));
+after(() => rmSync(dir, { recursive: true, force: true }));
+
+/** Texts about one of these have the same meaning to the stand-in, whatever the language. */
+const TOPICS = [/coffee|espresso|flat white|咖啡/i, /sleep|bed|睡/i, /dog|puppy|狗/i, /penicillin|青霉素/i, /train|railway|火车/i];
+
+class StandIn implements Embedder {
+  readonly id = 'stand-in';
+  readonly dims = 64;
+  texts: string[] = [];
+  broken = false;
+  embed(text: string): Float32Array {
+    if (this.broken) throw new Error('the model file is gone');
+    this.texts.push(text);
+    const v = new Float32Array(this.dims);
+    TOPICS.forEach((t, i) => { if (t.test(text)) v[i] = 1; });
+    // What is particular to the text: a little of its own, so that no two vectors are alike.
+    createHash('sha256').update(text).digest().forEach((b, i) => { v[8 + i] = (b - 128) / 2200; });
+    return normalize(v);
+  }
+  close(): void { /* nothing to close */ }
+}
+
+let files = 0;
+const newPath = (): string => join(dir, `n${++files}.db`);
+
+async function on(opts: { path?: string; keys?: ReturnType<typeof deriveKeys>; ratePerMinute?: number } = {}): Promise<TestNode & { model: StandIn }> {
+  const model = new StandIn();
+  const t = makeNode({ ...opts, embedder: model });
+  t.node.meaning!.turnOn();
+  return { ...t, model };
+}
+const vectorIds = (t: { store: Store }): string[] => (t.store.db.prepare('SELECT memory_id FROM vectors ORDER BY memory_id').all() as { memory_id: string }[]).map((r) => r.memory_id);
+const sealedVector = (t: { store: Store }, id: string): Buffer => Buffer.from((t.store.db.prepare('SELECT sealed FROM vectors WHERE memory_id = ?').get(id) as { sealed: Uint8Array }).sealed);
+const everything = [rw('profile.*'), rw('preference.*'), rw('schedule.*'), rw('work.*')];
+const add = (t: TestNode, content: string, category = 'preference.food', extra: Record<string, unknown> = {}): string => t.owner.addMemory({ category, content, ...extra }).id;
+const found = (r: { items: { memory: { id: string } }[] }): string[] => r.items.map((h) => h.memory.id);
+
+describe('search by meaning', () => {
+  it('is off until the owner turns it on: the model is not opened and search matches words', async () => {
+    const model = new StandIn();
+    const t = makeNode({ embedder: model });
+    const plain = makeNode();
+    for (const n of [t, plain]) { add(n, 'The user drinks espresso.'); n.advance(1000); add(n, 'The user has a dog.'); }
+    const strip = (r: { items: { score: number; memory: { content: string } }[] }) => r.items.map((h) => [h.score, h.memory.content]);
+    const [a, b] = [t, plain].map((n) => strip(n.call(n.agent('A', everything), 'memory_search', { query: 'espresso or dog' })));
+    assert.deepEqual(a, b);
+    assert.equal(await t.node.meaning!.fill(), 0);
+    assert.deepEqual([model.texts, vectorIds(t)], [[], []]);
+  });
+
+  it('finds a memory in another language and in other words, best first', async () => {
+    const t = await on();
+    const a = t.agent('A', everything);
+    const coffee = add(t, '用户每天早上喝一杯咖啡。');
+    add(t, 'The user has a dog.');
+    assert.equal(await t.node.meaning!.fill(), 2);
+    const r = t.call(a, 'memory_search', { query: 'espresso habits' });
+    assert.deepEqual(found(r), [coffee]);
+    assert.ok(r.items[0].score > 0.9 && r.items[0].score <= 1);
+    assert.equal(r.more, false);
+    assert.equal(await t.node.meaning!.fill(), 0, 'nothing is worked out twice');
+  });
+
+  it('finds a memory that has no vector yet by its words, and by what stands only in its value', async () => {
+    const t = await on();
+    const a = t.agent('A', everything);
+    const id = add(t, 'The user keeps a fern named Moss.', 'preference.home', { value: { shelf: 'balcony' } });
+    assert.deepEqual(found(t.call(a, 'memory_search', { query: 'fern' })), [id]);
+    assert.deepEqual(t.model.texts, [], 'while most have none, words are matched as without a model');
+    await t.node.meaning!.fill();
+    const later = add(t, 'The user keeps a cactus named Spike.', 'preference.home');
+    assert.deepEqual(found(t.call(a, 'memory_search', { query: 'cactus' })), [later]);
+    assert.deepEqual(found(t.call(a, 'memory_search', { query: 'balcony' })), [id]);
+  });
+
+  it('falls back to words when the model is missing or stops working', async () => {
+    const t = await on();
+    const a = t.agent('A', everything);
+    const id = add(t, 'The user drinks espresso.');
+    add(t, '用户喝咖啡。');
+    await t.node.meaning!.fill();
+    t.model.broken = true;
+    assert.deepEqual(found(t.call(a, 'memory_search', { query: 'espresso' })), [id]);
+    add(t, 'The user drinks tea.');
+    assert.equal(await t.node.meaning!.fill(), 0);
+    t.model.broken = false;
+    assert.equal(await t.node.meaning!.fill(), 1);
+  });
+
+  it('only one process at a time works out vectors', async () => {
+    const [path, keys] = [newPath(), deriveKeys(randomBytes(32))];
+    const one = await on({ path, keys });
+    const two = await on({ path, keys });
+    for (let i = 0; i < 5; i++) add(one, `The user has dog number ${i}.`);
+    assert.deepEqual(await Promise.all([one.node.meaning!.fill(), two.node.meaning!.fill()]), [5, 0]);
+    assert.deepEqual(two.model.texts, []);
+    one.store.close(); two.store.close();
+  });
+});
+
+describe('what a caller can learn', () => {
+  it('memories the caller may not read change nothing: not the results, not a score, not `more`', async () => {
+    const t = await on();
+    const reader = t.agent('Reader', [rw('preference.*', { max_sensitivity: 'medium' })]);
+    for (const c of ['The user drinks espresso.', 'The user has a dog.', 'The user goes to bed at ten.']) add(t, c);
+    await t.node.meaning!.fill();
+    const ask = () => ['coffee', 'puppy', 'railway', 'penicillin', 'espresso and sleep'].map((query) => t.call(reader, 'memory_search', { query, limit: 1 }));
+    const before = ask();
+    // Close to every query, but in a category without a grant, in a restricted one, and too sensitive.
+    for (const c of ['coffee', 'dog', 'train', 'penicillin', 'sleep']) {
+      add(t, `The user works on ${c}.`, 'work.projects');
+      add(t, `The user is treated for ${c}.`, 'health.conditions');
+      const rec = t.store.getMemory(add(t, `The user has thoughts about ${c}.`))!;
+      rec.memory.sensitivity = 'high';
+      t.store.putMemory(rec);
+    }
+    await t.node.meaning!.fill();
+    assert.equal(vectorIds(t).length, 18);
+    assert.deepEqual(ask(), before);
+  });
+
+  it('a call that is refused never reaches the model', async () => {
+    const t = await on({ ratePerMinute: 2 });
+    const a = t.agent('A', [rw('preference.*')]);
+    t.model.texts = [];
+    t.fail(null, 'memory_search', { query: 'secret plans' });
+    t.fail(a, 'memory_search', { query: 'secret plans', categories: ['health.*'] });
+    t.fail(a, 'memory_search', { query: '' });
+    assert.equal(t.fail(a, 'memory_search', { query: 'secret plans' }).code, 'rate_limited');
+    assert.deepEqual(t.model.texts, []);
+  });
+
+  it('a proposal gets the same answer whether or not something similar is stored', async () => {
+    const outcome = async (similar: boolean) => {
+      const t = await on();
+      if (similar) { add(t, 'The user is allergic to penicillin.', 'health.conditions'); add(t, 'The user drinks espresso.'); }
+      await t.node.meaning!.fill();
+      t.model.texts = [];
+      const a = t.agent('A', [rw('preference.*'), { category: 'health.*', actions: ['propose'] }]);
+      const answers = [['preference.food', '用户喜欢喝咖啡。'], ['health.conditions', '用户对青霉素过敏。']].map(([category, content]) => {
+        const { id: _id, ...rest } = t.call(a, 'memory_propose', { category, content });
+        return rest;
+      });
+      assert.deepEqual(t.model.texts, [], 'the model is not asked while the caller waits');
+      return answers;
+    };
+    assert.deepEqual(await outcome(true), await outcome(false));
+  });
+});
+
+describe('vectors at rest', () => {
+  it('are sealed, and open only in their own row', async () => {
+    const path = newPath();
+    const t = await on({ path });
+    const [x, y] = [add(t, 'The user drinks espresso.'), add(t, 'The user has a dog.')];
+    await t.node.meaning!.fill();
+    const plain = Buffer.from(pack(t.model.embed('The user drinks espresso.')).buffer);
+    for (const f of [path, `${path}-wal`]) {
+      const bytes = readFileSync(f);
+      assert.ok(!bytes.includes(plain.subarray(8, 40)) && !bytes.includes('espresso'), f);
+    }
+    t.store.db.prepare('UPDATE vectors SET sealed = (SELECT sealed FROM vectors WHERE memory_id = ?) WHERE memory_id = ?').run(x, y);
+    assert.deepEqual([...t.store.vectorsOf(new Set([x, y]), 'stand-in').keys()], [x]);
+    assert.deepEqual(vectorIds(t), [x], 'the one that does not open is dropped, and worked out again');
+    assert.equal(await t.node.meaning!.fill(), 1);
+    t.store.close();
+  });
+
+  it('turning it off deletes every vector', async () => {
+    const path = newPath();
+    const t = await on({ path });
+    const id = add(t, 'The user drinks espresso.');
+    await t.node.meaning!.fill();
+    const sealed = sealedVector(t, id);
+    t.node.meaning!.turnOff();
+    assert.deepEqual(vectorIds(t), []);
+    for (const f of [path, `${path}-wal`]) assert.ok(!readFileSync(f).includes(sealed.subarray(0, 60)), f);
+    t.store.close();
+  });
+});
+
+describe('forgetting and vectors', () => {
+  it('forgetting deletes the vector in the same step, and physically', async () => {
+    const path = newPath();
+    const t = await on({ path });
+    const a = t.agent('A', everything);
+    const { id } = t.call(a, 'memory_propose', { category: 'preference.food', content: 'The user drinks espresso.' });
+    const other = add(t, 'The user has a dog.');
+    await t.node.meaning!.fill();
+    const sealed = sealedVector(t, id);
+    const onDisk = () => [path, `${path}-wal`].some((f) => existsSync(f) && readFileSync(f).includes(sealed.subarray(0, 60)));
+    assert.ok(onDisk());
+    t.call(a, 'memory_forget', { id });
+    assert.deepEqual(vectorIds(t), [other]);
+    assert.ok(!onDisk());
+    await t.node.meaning!.fill();
+    assert.deepEqual(vectorIds(t), [other], 'it does not come back');
+    assert.ok(!t.model.texts.slice(2).some((x) => x.includes('espresso')));
+    t.store.close();
+  });
+
+  it('every other way a memory ends or changes deletes its vector too', async () => {
+    const t = await on();
+    const a = t.agent('A', everything);
+    const v1 = t.call(a, 'memory_propose', { category: 'preference.food', key: 'coffee', content: 'The user drinks flat whites.' }).id;
+    add(t, 'The user takes the train tomorrow.', 'schedule.today', { valid_until: iso(T0 + DAY) });
+    const byOwner = add(t, 'The user has a dog.');
+    const kept = add(t, 'The user goes to bed at ten.');
+    await t.node.meaning!.fill();
+    assert.equal(vectorIds(t).length, 4);
+    const v2 = t.call(a, 'memory_propose', { category: 'preference.food', key: 'coffee', content: 'The user drinks espresso.' }).id;
+    assert.ok(!vectorIds(t).includes(v1), 'replaced by a new version');
+    await t.node.meaning!.fill();
+    assert.ok(vectorIds(t).includes(v2) && !vectorIds(t).includes(v1), 'history is not searched, so it gets no vector');
+    t.owner.forget(byOwner);
+    t.advance(32 * DAY);
+    t.owner.sweep();
+    assert.deepEqual(vectorIds(t), [v2, kept].sort());
+  });
+
+  it('a waiting proposal has no vector until it is accepted', async () => {
+    const t = await on();
+    const a = t.agent('A', [{ category: 'preference.*', actions: ['read', 'propose'], auto_accept_up_to: 'none' }]);
+    const { id, status } = t.call(a, 'memory_propose', { category: 'preference.food', content: 'The user drinks espresso.' });
+    assert.equal(status, 'pending');
+    assert.equal(await t.node.meaning!.fill(), 0);
+    t.owner.approve(id);
+    assert.equal(await t.node.meaning!.fill(), 1);
+  });
+
+  it('a vector worked out while another process forgets or changes the memory is not stored', async () => {
+    const [path, keys] = [newPath(), deriveKeys(randomBytes(32))];
+    const one = await on({ path, keys });
+    const two = await on({ path, keys });
+    const [gone, changed, same] = [add(one, 'The user drinks espresso.'), add(one, 'The user has a dog.'), add(one, 'The user goes to bed at ten.')];
+    const seen = new Map(one.store.withoutVector('stand-in', 10).map((w) => [w.memory.id, w.seen]));
+    two.owner.forget(gone);
+    two.owner.confirm(changed);
+    const put = (id: string) => one.store.putVector(id, seen.get(id)!, 'stand-in', pack(one.model.embed(id)));
+    assert.deepEqual([put(gone), put(changed), put(same)], [false, false, true]);
+    assert.deepEqual(vectorIds(two), [same]);
+    // Off in one process while the other is at work.
+    const embed = one.model.embed.bind(one.model);
+    one.model.embed = (text) => { two.node.meaning!.turnOff(); return embed(text); };
+    assert.equal(await one.node.meaning!.fill(), 0);
+    assert.deepEqual(vectorIds(two), []);
+    one.store.close(); two.store.close();
+  });
+
+  it('holds for a program that knows nothing of vectors: the store itself ties them to the memory', async () => {
+    const t = await on();
+    const [x, y] = [add(t, 'The user drinks espresso.'), add(t, 'The user has a dog.')];
+    await t.node.meaning!.fill();
+    t.store.db.prepare("UPDATE memories SET status = 'forgotten' WHERE id = ?").run(x);
+    t.store.db.prepare('DELETE FROM memories WHERE id = ?').run(y);
+    assert.deepEqual(vectorIds(t), []);
+  });
+});
+
+describe('backups and vectors', () => {
+  it('a backup holds no vector; a restore works out those of the memories it restored, and no others', async () => {
+    const t = await on();
+    t.owner.setupRecovery({ env: {} });
+    const [kept, gone] = [add(t, 'The user drinks espresso.'), add(t, 'The user has a dog.')];
+    await t.node.meaning!.fill();
+    t.owner.forget(gone);
+    const archive = buildArchive(t.store, t.owner.identity()!, iso(t.now()));
+    const text = JSON.stringify(archive);
+    assert.ok(!/vector|stand-in|search_by_meaning/.test(text));
+    const r = await on();
+    restoreArchive(r.store, archive);
+    assert.deepEqual(vectorIds(r), []);
+    await r.node.meaning!.fill();
+    assert.deepEqual(vectorIds(r), [kept]);
+    assert.deepEqual(r.model.texts, ['The user drinks espresso.']);
+  });
+});
+
+describe('near-duplicates', () => {
+  it('are shown to the owner only, closest first, and nothing is decided by them', async () => {
+    const t = await on();
+    const [en, zh] = [add(t, 'The user drinks espresso.'), add(t, '用户喝咖啡。')];
+    add(t, 'The user has a dog.');
+    await t.node.meaning!.fill();
+    const pairs = t.owner.similarPairs();
+    assert.deepEqual(pairs.map((p) => [p.a.id, p.b.id].sort()), [[en, zh].sort()]);
+    assert.equal(t.owner.listMemories({ status: ['accepted'] }).length, 3);
+  });
+
+  it('two slots are two things, however alike', async () => {
+    const t = await on();
+    add(t, 'The user drinks espresso.', 'preference.food', { key: 'morning_coffee' });
+    add(t, 'The user drinks flat whites.', 'preference.food', { key: 'evening_coffee' });
+    await t.node.meaning!.fill();
+    assert.deepEqual(t.owner.similarPairs(), []);
+  });
+
+  it('a pair the owner keeps is not shown again, and the note goes when either memory does', async () => {
+    const t = await on();
+    const [x, y] = [add(t, 'The user drinks espresso.'), add(t, '用户喝咖啡。')];
+    await t.node.meaning!.fill();
+    t.owner.keepApart(y, x);
+    assert.deepEqual(t.owner.similarPairs(), []);
+    assert.equal(t.store.keptApart().size, 1);
+    t.owner.forget(x);
+    assert.equal(t.store.keptApart().size, 0);
+    assert.throws(() => t.owner.keepApart(y, y), /two different/);
+  });
+
+  it('the owner sees what a waiting proposal is close to; its vector is not stored', async () => {
+    const t = await on();
+    const a = t.agent('A', [{ category: 'preference.*', actions: ['read', 'propose'], auto_accept_up_to: 'none' }]);
+    const id = add(t, 'The user drinks espresso.');
+    await t.node.meaning!.fill();
+    const p = t.call(a, 'memory_propose', { category: 'preference.food', content: '用户喝咖啡。' });
+    assert.deepEqual(t.owner.similarTo(t.owner.getMemory(p.id).memory).map((m) => m.id), [id]);
+    assert.deepEqual(vectorIds(t), [id]);
+  });
+});
+
+describe('installing the model', () => {
+  const file = (name: string, text: string) => ({ name, url: `https://models.invalid/${name}`, bytes: Buffer.byteLength(text), sha256: createHash('sha256').update(text).digest('hex') });
+  const spec: ModelSpec = { id: 'small', name: 'small', license: 'none', source: 'https://models.invalid', files: { model: file('model.onnx', 'numbers'), tokenizer: file('tokenizer.json', 'words') } };
+  const serve = (answers: Record<string, Response>) => (async (url: string | URL | Request) => answers[String(url).split('/').at(-1)!]) as typeof fetch;
+
+  it('refuses a file that is not the pinned one, and leaves nothing behind', async () => {
+    for (const [name, answers] of Object.entries({
+      changed: { 'tokenizer.json': new Response('wordz'), 'model.onnx': new Response('numbers') },
+      larger: { 'tokenizer.json': new Response('words and more'), 'model.onnx': new Response('numbers') },
+      missing: { 'tokenizer.json': new Response('', { status: 404 }), 'model.onnx': new Response('numbers') },
+    })) {
+      const home = join(dir, `home-${name}`);
+      mkdirSync(home);
+      await assert.rejects(installModel(home, { spec, fetch: serve(answers) }), ModelError, name);
+      assert.equal(isInstalled(home, spec), false);
+      assert.ok(!existsSync(modelDir(home, spec)));
+      assert.deepEqual(readdirSync(join(home, 'models')), []);
+    }
+  });
+
+  it('refuses a wrong file from a folder as well', async () => {
+    const [home, from] = [join(dir, 'home-copy'), join(dir, 'from')];
+    mkdirSync(home); mkdirSync(from);
+    writeFileSync(join(from, 'tokenizer.json'), 'words'); writeFileSync(join(from, 'model.onnx'), 'numberz');
+    await assert.rejects(installModel(home, { spec, from }), /not the expected file/);
+    assert.ok(!existsSync(modelDir(home, spec)));
+  });
+});

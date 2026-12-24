@@ -32,7 +32,7 @@ const MAX_CHUNK_CIPHERTEXT = CHUNK_BYTES + sodium.crypto_secretstream_xchacha20p
 const STREAM_HEADER_BYTES = sodium.crypto_secretstream_xchacha20poly1305_HEADERBYTES;
 
 /** Settings that describe this machine, not the user's node. They are not carried into a backup. */
-const LOCAL_SETTINGS = new Set(['backup_dir', 'last_backup_ms', 'last_sweep_ms']);
+const LOCAL_SETTINGS = new Set(['backup_dir', 'last_backup_ms', 'last_sweep_ms', 'search_by_meaning']);
 const HEADER_MAX_BYTES = 4096;
 const DAY = 24 * 60 * 60 * 1000;
 

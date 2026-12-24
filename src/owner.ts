@@ -480,6 +480,32 @@ export class Owner {
   }
 
   /**
+   * Pairs of accepted memories that are about the same thing (spec 3.4), closest first. Closeness does not
+   * say whether they agree, so the owner reads both: forget one, write one that replaces both, or keep them
+   * apart. Nothing here changes a memory, and no client is ever told.
+   */
+  similarPairs(): { a: Memory; b: Memory }[] {
+    const now = this.node.now();
+    const live = this.store.listByStatus('accepted').map((r) => r.memory).filter((m) => !isExpired(m, now));
+    return this.node.meaning?.nearPairs(live) ?? [];
+  }
+
+  /** The accepted memories a waiting proposal is close to, for the owner who decides on it. */
+  similarTo(proposal: Memory): Memory[] {
+    const now = this.node.now();
+    const live = this.store.listByStatus('accepted').map((r) => r.memory).filter((m) => !isExpired(m, now));
+    return this.node.meaning?.nearTo(proposal, live) ?? [];
+  }
+
+  /** The owner looked at two similar memories and keeps both. They are not shown as a pair again. */
+  keepApart(a: string, b: string): void {
+    const [x, y] = [this.getMemory(a).memory, this.getMemory(b).memory];
+    if (x.id === y.id || x.status !== 'accepted' || y.status !== 'accepted') throw new OwnerError('Give two different accepted memories.');
+    this.store.keepApart(x.id, y.id);
+    this.node.audit(OWNER, 'owner.memory.keep_apart', [x.id, y.id], 'ok');
+  }
+
+  /**
    * The owner writes a memory directly. Nothing waits for approval, since
    * the owner is the one writing, but the risk rules still run: a risky
    * statement is quarantined unless the owner passes `force`.
@@ -1087,6 +1113,8 @@ export class Owner {
     // A forget whose erased pages could not be cleared from the write-ahead log at the time (spec 3.5).
     this.store.finishErasing();
     if (this.checkReplaced()) return;
+    // In the background, if search by meaning is on. It never throws.
+    void this.node.meaning?.fill();
     this.sweepIfDue();
     this.backupIfDue();
   }

@@ -7,6 +7,8 @@ import { deriveKeys, sodium } from './crypto.ts';
 import { createKey, dbPath, keychainDelete, keychainHas, type KeyStoreKind, loadKey, readConfig } from './keystore.ts';
 import { timestamp } from './model.ts';
 import { type LinkRestore, restoreLink } from './link/restore.ts';
+import { Meaning } from './meaning/meaning.ts';
+import { MODEL, openModel } from './meaning/model.ts';
 import { PaiNode } from './node.ts';
 import { Owner } from './owner.ts';
 import { prepareRestore, type RestoreChoices, type RestorePlan } from './restore.ts';
@@ -23,7 +25,7 @@ function open(home: string, master: Uint8Array): OpenNode {
   const keys = deriveKeys(master);
   sodium.memzero(master);
   const store = new Store(dbPath(home), keys);
-  const node = new PaiNode(store);
+  const node = new PaiNode(store, { meaning: new Meaning(store, MODEL.id, () => openModel(home)) });
   return { home, store, node, owner: new Owner(node) };
 }
 

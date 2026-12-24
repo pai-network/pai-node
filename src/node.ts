@@ -10,6 +10,7 @@ import {
   type AgentView, agentView, type AuditEntry, canonical, type ForgetReason, isExpired, type Memory, type MemoryRecord,
   type Principal, type ProposeReason, slotName, type Source, timestamp, tombstoneOf,
 } from './model.ts';
+import type { Meaning } from './meaning/meaning.ts';
 import { NOTICE, taxonomyFile, TOOL_NAMES, type ToolDefinition, toolDefinitions, type ToolName } from './protocol.ts';
 import { MAX_VALUE_DEPTH, type RiskReason, riskReasons, valueDepth } from './risk.ts';
 import type { Store } from './store.ts';
@@ -231,7 +232,7 @@ function parseSlot(slot: string): { category: string; key: string } {
 
 // ---- search ranking (spec 5.4: ranking is up to the node) -------------------
 
-function tokens(text: string): Map<string, number> {
+export function tokens(text: string): Map<string, number> {
   const out = new Map<string, number>();
   for (const m of text.toLowerCase().matchAll(/\p{Script=Han}+|[\p{L}\p{N}]+/gu)) {
     const run = m[0];
@@ -246,7 +247,7 @@ function tokens(text: string): Map<string, number> {
   return out;
 }
 
-function scoreMemory(query: string, queryTokens: Map<string, number>, m: Memory): number {
+export function scoreMemory(query: string, queryTokens: Map<string, number>, m: Memory): number {
   const haystack = [m.content, m.category.replace(/[._]/g, ' '), m.key?.replace(/_/g, ' ') ?? '', m.value ? JSON.stringify(m.value) : ''].join(' ');
   const doc = tokens(haystack);
   let total = 0;
@@ -268,6 +269,15 @@ function scoreMemory(query: string, queryTokens: Map<string, number>, m: Memory)
   return Math.round(Math.min(1, score) * 1000) / 1000;
 }
 
+/** Search without a model: the memories that share words with the query, best first. */
+function matchWords(query: string, readable: Memory[]): { score: number; m: Memory }[] {
+  const queryTokens = tokens(query);
+  return readable
+    .map((m) => ({ score: scoreMemory(query, queryTokens, m), m }))
+    .filter((h) => h.score > 0)
+    .sort((a, b) => b.score - a.score || Date.parse(b.m.updated_at) - Date.parse(a.m.updated_at) || (a.m.id < b.m.id ? -1 : 1));
+}
+
 // -----------------------------------------------------------------------------
 
 /** What an agent is told by a node that has been replaced (spec 10.3). No memory is read or written. */
@@ -275,11 +285,14 @@ export const STOPPED_MESSAGE = 'The user\'s PAI has moved to another machine, an
 
 export class PaiNode {
   readonly store: Store;
+  /** Search by meaning and near-duplicates, if this node has them. Off until the owner turns it on. */
+  readonly meaning: Meaning | undefined;
   private readonly clock: () => number;
   private readonly ratePerMinute: number;
 
-  constructor(store: Store, opts: { now?: () => number; ratePerMinute?: number } = {}) {
+  constructor(store: Store, opts: { now?: () => number; ratePerMinute?: number; meaning?: Meaning } = {}) {
     this.store = store;
+    this.meaning = opts.meaning;
     this.clock = opts.now ?? Date.now;
     this.ratePerMinute = opts.ratePerMinute ?? store.getSetting<number>('rate_per_minute') ?? LIMITS.defaultRatePerMinute;
   }
@@ -659,12 +672,9 @@ export class PaiNode {
     }
     readableTime('since', args.since);
     const sinceMs = args.since !== undefined ? Date.parse(args.since) : undefined;
-    const queryTokens = tokens(args.query);
-    const hits = this.readable(access)
-      .filter((m) => inScope(m) && (sinceMs === undefined || Date.parse(m.updated_at) > sinceMs))
-      .map((m) => ({ score: scoreMemory(args.query, queryTokens, m), m }))
-      .filter((h) => h.score > 0)
-      .sort((a, b) => b.score - a.score || Date.parse(b.m.updated_at) - Date.parse(a.m.updated_at) || (a.m.id < b.m.id ? -1 : 1));
+    // The access rules come first: only what this caller may read is ever scored, by words or by meaning.
+    const readable = this.readable(access).filter((m) => inScope(m) && (sinceMs === undefined || Date.parse(m.updated_at) > sinceMs));
+    const hits = this.meaning?.rank(args.query, readable) ?? matchWords(args.query, readable);
     return { notice: NOTICE, items: hits.slice(0, limit).map((h) => ({ score: h.score, memory: this.view(h.m) })), more: hits.length > limit };
   }
 
