@@ -458,10 +458,16 @@ export function compareBackups(a: BackupFile, b: BackupFile): number {
  * says: backups in the current format, oldest first, and files in the old
  * format. Nothing here is verified. Other files are ignored.
  */
-export function scanBackupFolder(dir: string): { backups: BackupFile[]; old: OldBackupFile[] } {
+/**
+ * `damaged`: files named as backups whose header cannot be read, for example one that is still
+ * syncing into the folder. Nothing says whose they are or how new, so a restore has to name them
+ * to the owner (spec 10.3, "A newer backup that cannot be read").
+ */
+export function scanBackupFolder(dir: string): { backups: BackupFile[]; old: OldBackupFile[]; damaged: string[] } {
   const backups: BackupFile[] = [];
   const old: OldBackupFile[] = [];
-  if (!existsSync(dir)) return { backups, old };
+  const damaged: string[] = [];
+  if (!existsSync(dir)) return { backups, old, damaged };
   for (const name of readdirSync(dir)) {
     if (!name.endsWith(BACKUP_SUFFIX)) continue;
     const path = join(dir, name);
@@ -472,9 +478,11 @@ export function scanBackupFolder(dir: string): { backups: BackupFile[]; old: Old
       const legacy = legacyHeader(parsed);
       if (legacy) old.push({ path, ...legacy });
       else backups.push({ path, header: readBackupHeader(head).header, bytes: statSync(path).size });
-    } catch { /* not a backup, or unreadable */ }
+    } catch {
+      damaged.push(path);
+    }
   }
-  return { backups: backups.sort(compareBackups), old };
+  return { backups: backups.sort(compareBackups), old, damaged: damaged.sort() };
 }
 
 /** The PAI backups in a folder, oldest first. Their headers are not verified. Files that are not backups are ignored. */

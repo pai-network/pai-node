@@ -468,6 +468,27 @@ describe('restoring: grants and principals from newer backups (spec 10.3)', () =
 });
 
 describe('restoring: a newer backup that cannot be read (spec 10.3)', () => {
+  it('names a backup file whose header cannot be read, which may be the newest one', () => {
+    const b = base();
+    const forgot = newer(b, (a) => { a.memories = drop(a.memories, b.ids.tea); });
+    // Still syncing: only the first bytes have arrived, not even the whole header line.
+    writeFileSync(forgot, readFileSync(forgot).subarray(0, 20));
+    const plan = planRestore(b.dir, b.recoveryKey);
+    assert.deepEqual(plan.unreadable.map((u) => [u.path, u.seq, /cannot be read as a backup/.test(u.problem)]), [[forgot, undefined, true]]);
+    assert.equal(plan.chosen.path, b.first);
+    const target = home();
+    assert.throws(() => restoreNode(target, 'file', b.dir, b.recoveryKey, { approved: plan.token }), /cannot be read[\s\S]*could come back/);
+    assert.throws(() => readdirSync(target), /ENOENT/);
+    const r = restoreNode(target, 'file', b.dir, b.recoveryKey, { approved: plan.token, acceptUnreadable: true });
+    assert.ok(r.owner.listMemories().some((m) => m.id === b.ids.tea));
+    r.store.close();
+    // Leaving the file out is the other way to go on.
+    assert.deepEqual(planRestore(b.dir, b.recoveryKey, { exclude: [forgot] }).unreadable, []);
+    // An empty file of that name is named too.
+    writeFileSync(forgot, '');
+    assert.equal(planRestore(b.dir, b.recoveryKey).unreadable.length, 1);
+  });
+
   it('tells the owner, and restores only on their confirmation, without what that backup records', () => {
     const b = base();
     const forgot = newer(b, (a) => { a.memories = drop(a.memories, b.ids.tea); });
