@@ -114,23 +114,56 @@ export class TamperedError extends Error {
   }
 }
 
+/** How long a statement waits for another process's lock on the database file. */
+const BUSY_TIMEOUT_MS = 5000;
+
+function sleep(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+/**
+ * Runs fn, and runs it again while SQLite answers that another process holds the file (SQLITE_BUSY
+ * in any of its forms), for up to twice the busy timeout. Only for steps that leave nothing behind
+ * when they fail: a PRAGMA, or one whole transaction.
+ */
+function whenNotBusy<T>(fn: () => T): T {
+  const deadline = Date.now() + 2 * BUSY_TIMEOUT_MS;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return fn();
+    } catch (err) {
+      const code = (err as { errcode?: number }).errcode;
+      const busy = typeof code === 'number' ? (code & 0xff) === 5 : /database is locked/.test((err as Error).message ?? '');
+      if (!busy || Date.now() >= deadline) throw err;
+      sleep(Math.min(10 + attempt * 10, 100) + Math.floor(Math.random() * 20));
+    }
+  }
+}
+
 export class Store {
   readonly db: DatabaseSync;
   private readonly keys: DerivedKeys;
 
   constructor(path: string, keys: DerivedKeys) {
     this.keys = keys;
-    this.db = new DatabaseSync(path);
+    // Several agents may each run their own server process over the same file, and several can start
+    // in the same moment. The time to wait for another process's lock is therefore set as the file is
+    // opened, before the first statement that could meet one.
+    this.db = new DatabaseSync(path, { timeout: BUSY_TIMEOUT_MS });
     // Readable only by the owner. SQLite gives the WAL and SHM files the same mode as the database.
     if (path !== ':memory:') chmodSync(path, 0o600);
-    // Several agents may each run their own server process over the same file.
-    this.db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON; PRAGMA secure_delete = ON;');
-    this.db.exec(DDL);
-    this.addResultColumns();
-    const check = this.db.prepare('SELECT value FROM meta WHERE key = ?').get('key_check') as { value: Uint8Array } | undefined;
-    if (!check) {
-      this.db.prepare('INSERT INTO meta (key, value) VALUES (?, ?)').run('key_check', seal(keys.record, 'meta:key_check', { schema: SCHEMA_VERSION }));
-    } else {
+    // SQLite does not always wait: switching a file to WAL, and the first read after another process
+    // created it, can answer "locked" at once whatever the timeout. Those steps are tried again.
+    whenNotBusy(() => this.db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA secure_delete = ON;'));
+    // One transaction, so that of the processes that find a new file only one creates its contents and the others see them whole.
+    const check = whenNotBusy(() => this.tx(() => {
+      this.db.exec(DDL);
+      this.addResultColumns();
+      const found = this.db.prepare('SELECT value FROM meta WHERE key = ?').get('key_check') as { value: Uint8Array } | undefined;
+      if (!found) this.db.prepare('INSERT INTO meta (key, value) VALUES (?, ?)').run('key_check', seal(keys.record, 'meta:key_check', { schema: SCHEMA_VERSION }));
+      return found;
+    }));
+    if (check) {
       let schema: number;
       try {
         schema = open<{ schema: number }>(keys.record, 'meta:key_check', check.value).schema;
