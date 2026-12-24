@@ -121,10 +121,14 @@ function sleep(ms: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
+/** Every table and index the DDL creates. */
+const DDL_NAMES = [...DDL.matchAll(/CREATE (?:TABLE|INDEX|UNIQUE INDEX) IF NOT EXISTS (\w+)/g)].map((m) => m[1]);
+
 /**
  * Runs fn, and runs it again while SQLite answers that another process holds the file (SQLITE_BUSY
- * in any of its forms), for up to twice the busy timeout. Only for steps that leave nothing behind
- * when they fail: a PRAGMA, or one whole transaction.
+ * in any of its forms). No new attempt starts later than twice the busy timeout after the first, and
+ * an attempt can itself wait the busy timeout, so this gives up after about 15 seconds at the most.
+ * Only for steps that leave nothing behind when they fail: reads, a PRAGMA, or one whole transaction.
  */
 function whenNotBusy<T>(fn: () => T): T {
   const deadline = Date.now() + 2 * BUSY_TIMEOUT_MS;
@@ -155,8 +159,10 @@ export class Store {
     // SQLite does not always wait: switching a file to WAL, and the first read after another process
     // created it, can answer "locked" at once whatever the timeout. Those steps are tried again.
     whenNotBusy(() => this.db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA secure_delete = ON;'));
-    // One transaction, so that of the processes that find a new file only one creates its contents and the others see them whole.
-    const check = whenNotBusy(() => this.tx(() => {
+    // A store that is already complete is opened by reading alone, so that a long write in another process does not hold this one up.
+    let check = whenNotBusy(() => this.complete());
+    // Otherwise one transaction, so that of the processes that find a new file only one creates its contents and the others see them whole.
+    check ??= whenNotBusy(() => this.tx(() => {
       this.db.exec(DDL);
       this.addResultColumns();
       const found = this.db.prepare('SELECT value FROM meta WHERE key = ?').get('key_check') as { value: Uint8Array } | undefined;
@@ -174,6 +180,15 @@ export class Store {
       if (schema < SCHEMA_VERSION) this.upgrade();
     }
     this.strict = true;
+  }
+
+  /** The key check of a store that has every table, index and column this version needs; undefined if anything is missing. */
+  private complete(): { value: Uint8Array } | undefined {
+    const have = new Set((this.db.prepare('SELECT name FROM sqlite_master').all() as { name: string }[]).map((r) => r.name));
+    if (!DDL_NAMES.every((name) => have.has(name))) return undefined;
+    const columns = (this.db.prepare('PRAGMA table_info(link_results)').all() as { name: string }[]).map((c) => c.name);
+    if (!columns.includes('keep_until_ms') || !columns.includes('last_sent_ms')) return undefined;
+    return this.db.prepare('SELECT value FROM meta WHERE key = ?').get('key_check') as { value: Uint8Array } | undefined;
   }
 
   /**

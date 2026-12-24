@@ -217,7 +217,7 @@ function showRestorePlan(plan: RestorePlan): void {
     tell(`You said the old node was stolen. Backups under certificate ${plan.stolen.seq} may have been written by whoever has it.`);
     if (!plan.stolen.earlier_certificate) tell('There is no backup under an earlier certificate to compare with: check the devices below yourself.');
   }
-  for (const u of plan.unreadable) tell(`! A newer backup cannot be read: ${u.path} (${u.problem}) What it records will NOT be carried over.`);
+  for (const u of plan.unreadable) tell(`! ${u.seq === undefined ? 'A file that may be a newer backup' : 'A newer backup'} cannot be read: ${u.path} (${u.problem}) What it records will NOT be carried over.`);
   if (plan.carry_over.length > 0) tell('Carried over from newer backups (a restore never brings back what was forgotten or removed later):');
   for (const c of plan.carry_over) {
     const what = c.action === 'forget' ? 'forget memory' : c.action === 'delete' ? 'delete waiting proposal' : c.action === 'remove' ? `remove ${c.kind}` : c.action === 'narrow' ? 'narrow grant' : c.action === 'unpair' ? 'unpair' : 'stricter settings for';

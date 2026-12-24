@@ -264,7 +264,7 @@ You do not have to retry. An unanswered message is sent again by the SDK after a
 
 The storage is any object with `load()` and `save(state)`. The state is one JSON document per user: keys, the pairing, stream positions, the cache, queued messages and pending events.
 
-- `FileStorage` writes one file per user, readable only by the owner of the process (in Dart on macOS and Linux only; see its README). It is for development and small deployments.
+- `FileStorage` writes one file per user, readable only by the owner of the process (in Dart on macOS and Linux only; see its README). It is for development and small deployments. Each save writes a new file and puts it in place of the old one, so the old one's contents, a memory the owner has since forgotten included, stay in the disk's free space until the file system reuses it. Keep the folder on an encrypted disk. The Python SDK's `SqliteStorage` overwrites what it replaces inside its database file, when no other connection is reading that file (its `delete` and `finish_erasing` say whether it could); keep that file on an encrypted disk too.
 - In production, keep the state in your database, encrypted with a key from your key service.
 - Never put two users in one state, and never restore an old copy of a state over a newer one: sequence numbers would repeat, and deleted memories would return.
 - The state has the same shape in all three SDKs.

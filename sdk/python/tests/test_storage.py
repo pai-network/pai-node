@@ -157,11 +157,28 @@ class Sqlite(unittest.TestCase):
         self.assertFalse(b"FORGOTTEN-ONE" in found, "replaced text is still in the files")
         self.assertFalse(b"FORGOTTEN-TWO" in found, "replaced text is still in the files")
         storage.save({"rev": 4, "memories": ["FORGOTTEN-THREE " + "y" * 9000]})
-        storage.delete()
+        self.assertTrue(storage.delete())
         found = self._bytes_on_disk()
         self.assertFalse(b"FORGOTTEN-THREE" in found, "replaced text is still in the files")
         self.assertTrue(b"KEPT-TEXT" in found)
         self.assertEqual(other.load(), {"rev": 1, "note": "KEPT-TEXT"})
+
+    def test_it_says_so_when_another_reader_keeps_the_log_from_being_emptied(self):
+        import sqlite3
+        from pai_device.sqlite_storage import SqliteStorage
+        storage = SqliteStorage(self.path, "u")
+        storage.save({"rev": 1, "memories": ["FORGOTTEN-FOUR " + "z" * 9000]})
+        reader = sqlite3.connect(self.path, isolation_level=None)
+        self.addCleanup(reader.close)
+        reader.execute("BEGIN")
+        reader.execute("SELECT count(*) FROM pai_device_state").fetchall()
+        storage.save({"rev": 2, "memories": []})
+        self.assertFalse(storage.delete())
+        self.assertFalse(storage.finish_erasing())
+        self.assertIsNone(storage.load())
+        reader.execute("COMMIT")
+        self.assertTrue(storage.finish_erasing())
+        self.assertFalse(b"FORGOTTEN-FOUR" in self._bytes_on_disk(), "replaced text is still in the files")
 
     def test_a_device_works_on_it(self):
         from pai_device import PaiDevice

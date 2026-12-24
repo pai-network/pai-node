@@ -427,6 +427,14 @@ function showRestore() {
       ),
       b.role !== 'chosen' && check(b.role === 'excluded', (on) => { toggle(choices.exclude, b.path, on); choices.keep.clear(); replan(); }, t('restore.plan.exclude')),
     ));
+    // Files named as backups whose start cannot be read have no date to show, so they are listed by name.
+    // One the owner left out is no longer in the plan, and stays listed so that the choice can be undone.
+    const known = new Set(p.backups.map((b) => b.path));
+    const damaged = [...new Set([...p.unreadable.filter((u) => u.seq === undefined).map((u) => u.path), ...[...choices.exclude].filter((x) => !known.has(x))])];
+    const damagedFiles = damaged.map((file) => h('div', { class: 'stack' },
+      h('p', {}, h('code', {}, file.split(/[\\/]/).pop()), h('span', { class: 'field-hint' }, ` · ${t('restore.unreadable.file')}`)),
+      check(choices.exclude.has(file), (on) => { toggle(choices.exclude, file, on); choices.keep.clear(); replan(); }, t('restore.unreadable.file.exclude')),
+    ));
     const carried = p.carry_over.map((c) => h('div', { class: 'stack' },
       h('p', {}, `${label('restore.action', `${c.kind}.${c.action}`)}: ${c.label}`, c.detail && h('span', { class: 'field-hint' }, ` · ${c.detail}`)),
       c.optional && check(c.kept, (on) => { toggle(choices.keep, c.id, on); replan(); }, t('restore.plan.keep'), t('restore.plan.keep.hint')),
@@ -441,9 +449,10 @@ function showRestore() {
       p.ignored.length > 0 && h('p', { class: 'note' }, t('restore.plan.ignored', { n: p.ignored.length })),
       check(choices.stolen, (on) => { choices.stolen = on; choices.backup = undefined; choices.keep.clear(); replan(); }, t('restore.plan.stolen'), t('restore.plan.stolen.hint')),
       p.stolen && !p.stolen.earlier_certificate && h('p', { class: 'warn-text' }, t('restore.plan.stolen.nothing_earlier')),
-      p.unreadable.length > 0 && h('div', { class: 'stack' },
-        h('p', { class: 'bad-text' }, t('restore.unreadable', { n: p.unreadable.length })),
-        check(choices.acceptUnreadable, (on) => { choices.acceptUnreadable = on; }, t('restore.unreadable.confirm')),
+      (p.unreadable.length > 0 || damagedFiles.length > 0) && h('div', { class: 'stack' },
+        p.unreadable.length > 0 && h('p', { class: 'bad-text' }, t('restore.unreadable', { n: p.unreadable.length })),
+        damagedFiles,
+        p.unreadable.length > 0 && check(choices.acceptUnreadable, (on) => { choices.acceptUnreadable = on; }, t('restore.unreadable.confirm')),
       ),
       carried.length > 0 && h('div', { class: 'stack' }, h('h3', {}, t('restore.plan.carry')), h('p', { class: 'note' }, t('restore.plan.carry.hint')), carried),
       (p.devices.reconnect.length > 0 || p.devices.unpair.length > 0) && h('div', { class: 'stack' },

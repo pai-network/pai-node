@@ -26,8 +26,14 @@ class SqliteStorage:
     What a save or a delete replaces is overwritten in the database file
     (`secure_delete`), and the write-ahead log, which still holds the pages as
     they were, is emptied afterwards. Without both, a memory the owner forgot
-    would stay readable in the files. The file system may still hold freed
-    blocks until it reuses them: encrypt it.
+    would stay readable in the files.
+
+    Two limits. The log can be emptied only while no other connection is
+    reading the file: if your service keeps a connection or a read transaction
+    open on it, the earlier text stays in the log until a later save, delete
+    or `finish_erasing()` finds the file free. `delete` and `finish_erasing`
+    return whether the log was emptied. And the emptied log's blocks go back
+    to the file system as they are, so keep the file on an encrypted disk.
     """
 
     def __init__(self, path: str, user_id: str) -> None:
@@ -44,12 +50,14 @@ class SqliteStorage:
         db = sqlite3.connect(self._path, timeout=10, isolation_level=None)
         try:
             # The switch to WAL does not always wait for another connection that is doing the same.
-            for attempt in range(200):
+            # Tried again for as long as a statement would wait, and no longer.
+            deadline = time.monotonic() + 10
+            while True:
                 try:
                     db.execute("PRAGMA journal_mode=WAL")
                     break
                 except sqlite3.OperationalError as err:
-                    if "locked" not in str(err) or attempt == 199:
+                    if "database is locked" not in str(err) or time.monotonic() >= deadline:
                         raise
                     time.sleep(0.02)
             db.execute("PRAGMA synchronous=FULL")
@@ -61,16 +69,30 @@ class SqliteStorage:
         return db
 
     @staticmethod
-    def _empty_log(db: sqlite3.Connection) -> None:
+    def _empty_log(db: sqlite3.Connection) -> bool:
         """Moves the write-ahead log into the database and truncates it, so that no earlier version of a row stays in it.
 
-        If another connection is reading at this moment the log cannot be emptied, and the next save or delete does it.
+        Returns False if it could not, because another connection is reading: a later call has to do it.
+        Never raises: the save or delete it follows is already committed.
         """
         try:
             db.execute("PRAGMA busy_timeout=250")
-            db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
-        except sqlite3.OperationalError:
-            pass
+            row = db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+            return row is not None and row[0] == 0
+        except sqlite3.Error:
+            return False
+
+    def finish_erasing(self) -> bool:
+        """Empties the write-ahead log. True if nothing a save or delete replaced is left in it.
+
+        For a service that keeps other connections open on the file: call it again, once they are idle, after a
+        `delete` that returned False or after a save that removed something the owner forgot.
+        """
+        db = self._open()
+        try:
+            return self._empty_log(db)
+        finally:
+            db.close()
 
     def load(self) -> dict[str, Any] | None:
         db = self._open()
@@ -99,11 +121,14 @@ class SqliteStorage:
         finally:
             db.close()
 
-    def delete(self) -> None:
-        """Removes this user's state, for when their account is deleted."""
+    def delete(self) -> bool:
+        """Removes this user's state, for when their account is deleted.
+
+        Returns False if the state is deleted but its text may still be in the write-ahead log (see `finish_erasing`).
+        """
         db = self._open()
         try:
             db.execute("DELETE FROM pai_device_state WHERE user_id = ?", (self._user,))
-            self._empty_log(db)
+            return self._empty_log(db)
         finally:
             db.close()

@@ -463,14 +463,20 @@ export function compareBackups(a: BackupFile, b: BackupFile): number {
  * syncing into the folder. Nothing says whose they are or how new, so a restore has to name them
  * to the owner (spec 10.3, "A newer backup that cannot be read").
  */
-export function scanBackupFolder(dir: string): { backups: BackupFile[]; old: OldBackupFile[]; damaged: string[] } {
+export function scanBackupFolder(dir: string): { backups: BackupFile[]; old: OldBackupFile[]; damaged: { path: string; problem: string }[] } {
   const backups: BackupFile[] = [];
   const old: OldBackupFile[] = [];
-  const damaged: string[] = [];
+  const damaged: { path: string; problem: string }[] = [];
   if (!existsSync(dir)) return { backups, old, damaged };
   for (const name of readdirSync(dir)) {
-    if (!name.endsWith(BACKUP_SUFFIX)) continue;
+    // Hidden files are not backups: macOS keeps a "._name" file beside each file on some volumes.
+    if (!name.endsWith(BACKUP_SUFFIX) || name.startsWith('.')) continue;
     const path = join(dir, name);
+    try {
+      if (!statSync(path).isFile()) continue;
+    } catch {
+      continue;
+    }
     try {
       const head = readHeaderLine(path);
       const newline = head.indexOf(10);
@@ -478,11 +484,13 @@ export function scanBackupFolder(dir: string): { backups: BackupFile[]; old: Old
       const legacy = legacyHeader(parsed);
       if (legacy) old.push({ path, ...legacy });
       else backups.push({ path, header: readBackupHeader(head).header, bytes: statSync(path).size });
-    } catch {
-      damaged.push(path);
+    } catch (err) {
+      damaged.push({ path, problem: err instanceof BackupError && !/header (line is missing|is not JSON)/.test(err.message)
+        ? err.message
+        : 'The start of this file cannot be read as a backup. It may still be syncing, or it is damaged.' });
     }
   }
-  return { backups: backups.sort(compareBackups), old, damaged: damaged.sort() };
+  return { backups: backups.sort(compareBackups), old, damaged: damaged.sort((a, b) => (a.path < b.path ? -1 : 1)) };
 }
 
 /** The PAI backups in a folder, oldest first. Their headers are not verified. Files that are not backups are ignored. */
