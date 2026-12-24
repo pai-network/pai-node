@@ -43,8 +43,8 @@ export interface RankSettings {
 
 /**
  * `floor` and `within` were chosen on test set A alone (bench/settings.ts). They belong to this model:
- * another one needs its own. `words` changes nothing on the test sets once every memory has its vector.
- * It is there for a memory that has none yet, and for what stands only in a key, a category or `value`.
+ * another one needs its own. `words` changes nothing on the test sets. It is there for what stands only
+ * in a key, a category or `value`.
  */
 export const RANK: RankSettings = { words: 0.6, floor: 0.2, within: 0.15 };
 

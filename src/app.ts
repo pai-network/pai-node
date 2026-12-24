@@ -1,14 +1,16 @@
 // Opening and creating a node on disk.
 import { existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { Worker } from 'node:worker_threads';
 import { BackupError, restoreArchive, type RestoreSummary } from './backup.ts';
 import { setupRelay } from './certificate.ts';
-import { deriveKeys, sodium } from './crypto.ts';
+import { type DerivedKeys, deriveKeys, sodium } from './crypto.ts';
 import { createKey, dbPath, keychainDelete, keychainHas, type KeyStoreKind, loadKey, readConfig } from './keystore.ts';
 import { timestamp } from './model.ts';
 import { type LinkRestore, restoreLink } from './link/restore.ts';
 import { Meaning } from './meaning/meaning.ts';
-import { MODEL, openModel } from './meaning/model.ts';
+import { isInstalled, MODEL, openModel } from './meaning/model.ts';
+import type { FillOrder } from './meaning/worker.ts';
 import { PaiNode } from './node.ts';
 import { Owner } from './owner.ts';
 import { prepareRestore, type RestoreChoices, type RestorePlan } from './restore.ts';
@@ -21,11 +23,23 @@ export interface OpenNode {
   owner: Owner;
 }
 
+/** Starts the thread that works out missing vectors. It does not keep the process alive, and may be cut off at any point. */
+function fillingThread(home: string, keys: DerivedKeys): (done: () => void) => void {
+  const file = new URL(import.meta.url.endsWith('.ts') ? './meaning/worker.ts' : './meaning/worker.js', import.meta.url);
+  return (done) => {
+    if (!isInstalled(home)) return done(); // On, but the model is not here: after a restore, for example.
+    const thread = new Worker(file, { workerData: { home, db: dbPath(home), keys } satisfies FillOrder });
+    thread.on('error', () => undefined); // The next minute tries again.
+    thread.on('exit', done);
+    thread.unref();
+  };
+}
+
 function open(home: string, master: Uint8Array): OpenNode {
   const keys = deriveKeys(master);
   sodium.memzero(master);
   const store = new Store(dbPath(home), keys);
-  const node = new PaiNode(store, { meaning: new Meaning(store, MODEL.id, () => openModel(home)) });
+  const node = new PaiNode(store, { meaning: new Meaning(store, MODEL.id, () => openModel(home), fillingThread(home, keys)) });
   return { home, store, node, owner: new Owner(node) };
 }
 

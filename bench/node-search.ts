@@ -1,7 +1,6 @@
 // The measurement that counts: `memory_search` of the node itself, as an agent calls it, with search by meaning
 // off (words, as today) and on (stored vectors, 1 byte per number). Made-up memories in a temporary folder.
 //   node bench/node-search.ts quality       both test sets
-//   node bench/node-search.ts partial       set A and B while only half of the memories have a vector
 //   node bench/node-search.ts speed         time of one search with 100, 1000 and 5000 memories
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -48,22 +47,22 @@ function fill(set: BenchSet): ReturnType<typeof newNode> & { searchSet: Search }
 }
 
 const what = process.argv[2] ?? 'quality';
-if (what === 'quality' || what === 'partial') {
+if (what === 'quality') {
   for (const name of ['a', 'b']) {
     const set = loadSet(name);
     const t = fill(set);
     console.log(`\nSet ${set.name}\n\n${HEAD}`);
     console.log(row('off: words, as today', set, t.searchSet));
     t.meaning.turnOn();
-    console.log(row('on, no vector yet', set, t.searchSet));
     await t.meaning.fill();
-    if (what === 'partial') t.store.db.exec('DELETE FROM vectors WHERE rowid % 2 = 0');
-    console.log(row(what === 'partial' ? 'on, every second memory without a vector' : 'on', set, t.searchSet));
+    console.log(row('on', set, t.searchSet));
   }
 } else {
   const random = (): Float32Array => normalize(Float32Array.from({ length: encoder.dims }, () => Math.random() - 0.5));
   const words = loadSet('a').memories.map((m) => m.content);
   const queries = loadSet('a').queries.map((q) => q.query);
+  const longest = { 'question of 200 English characters': 'which quiet table by the window does the user prefer in the morning before work and what do they order there '.repeat(2).slice(0, 200), 'question of 200 Chinese characters': '用户早上上班前喜欢坐在哪个安静的靠窗位置喝什么咖啡然后再去公司开会'.repeat(7).slice(0, 200) };
+  for (const [name, q] of Object.entries(longest)) { const ms = [1, 2, 3, 4, 5].map(() => { const s = performance.now(); encoder.embed(q); return performance.now() - s; }).sort((a, b) => a - b); console.log(`${name}: ${encoder.tokens(q).length} tokens, ${ms[2].toFixed(0)} ms`); }
   console.log('| memories | words, as today p50 / p95 | by meaning, without the query\'s own vector p50 / p95 | by meaning, all p50 / p95 | similar pairs, all | database |\n|---|---|---|---|---|---|');
   for (const size of [100, 1000, 5000]) {
     const t = newNode();

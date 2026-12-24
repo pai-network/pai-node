@@ -5,8 +5,8 @@
 // revision and must have exactly the hash below; a file that does not is deleted unread. The files
 // hold numbers and a word list. Nothing in them is executed.
 import { createHash } from 'node:crypto';
-import { closeSync, copyFileSync, existsSync, fsyncSync, mkdirSync, openSync, readSync, renameSync, rmSync, statSync, writeSync } from 'node:fs';
-import { join } from 'node:path';
+import { closeSync, copyFileSync, fsyncSync, mkdirSync, mkdtempSync, openSync, readdirSync, readSync, renameSync, rmSync, statSync, writeSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import type { Embedder } from './embedder.ts';
 import { MODEL_FILE, openEncoder, VOCAB_FILE } from './encoder.ts';
 import { buildVocab } from './vocab.ts';
@@ -24,7 +24,8 @@ export interface ModelSpec {
   name: string;
   license: string;
   source: string;
-  files: { model: ModelFile; tokenizer: ModelFile };
+  /** `vocab` is made here from `tokenizer`, always byte for byte the same (vocab.ts). */
+  files: { model: ModelFile; tokenizer: ModelFile; vocab: Omit<ModelFile, 'url'> };
 }
 
 const REVISION = 'https://huggingface.co/hotchpotch/bekko-embedding-v1-a8m/resolve/c721113d59a1d91b447450324f51c4b3332c924a';
@@ -37,6 +38,7 @@ export const MODEL: ModelSpec = {
   files: {
     model: { name: MODEL_FILE, url: `${REVISION}/onnx/model.onnx`, bytes: 130_099_079, sha256: '96d8cc6199e96357b21b2fb12f6d7ffd2d4abc7b182fe94b5468fbd6dc819af7' },
     tokenizer: { name: 'tokenizer.json', url: `${REVISION}/tokenizer.json`, bytes: 34_363_442, sha256: '8bd47075711f75a143d1b78e01a41cc65c1c591b00d3cfeffc23db07adce1392' },
+    vocab: { name: VOCAB_FILE, bytes: 5_053_074, sha256: 'd8ee554e030f655e05946724b07271840cb7c0e21a694a97e5879761f24b9dae' },
   },
 };
 
@@ -58,22 +60,41 @@ export function modelDir(home: string, spec: ModelSpec = MODEL): string {
   return join(home, 'models', spec.id);
 }
 
+type Sized = Pick<ModelFile, 'name' | 'bytes' | 'sha256'>;
+const kept = (spec: ModelSpec): Sized[] => [spec.files.model, spec.files.vocab];
+
+/** Whether both files are there with their right size. Quick: asked whenever the model is opened. */
 export function isInstalled(home: string, spec: ModelSpec = MODEL): boolean {
-  const dir = modelDir(home, spec);
-  try {
-    return statSync(join(dir, MODEL_FILE)).size === spec.files.model.bytes && existsSync(join(dir, VOCAB_FILE));
-  } catch {
-    return false;
-  }
+  return kept(spec).every((f) => { try { return statSync(join(modelDir(home, spec), f.name)).size === f.bytes; } catch { return false; } });
 }
 
-function check(path: string, file: ModelFile): void {
+/** Whether both files are exactly the expected ones. Takes a moment. */
+export function isIntact(home: string, spec: ModelSpec = MODEL): boolean {
+  return isInstalled(home, spec) && kept(spec).every((f) => sha256File(join(modelDir(home, spec), f.name)) === f.sha256);
+}
+
+function check(folder: string, file: Sized): void {
+  const path = join(folder, file.name);
   if (statSync(path).size !== file.bytes || sha256File(path) !== file.sha256) throw new ModelError(`${file.name} is not the expected file. Nothing was installed.`);
+  // On the disk before the folder gets its name: a power cut must not leave a model that only looks complete.
+  const fd = openSync(path, 'r+');
+  try { fsyncSync(fd); } finally { closeSync(fd); }
+}
+
+/** Folders of installs that never finished: `installModel` makes one of its own each time. */
+function leftovers(home: string, spec: ModelSpec): string[] {
+  const dir = modelDir(home, spec);
+  try {
+    return readdirSync(dirname(dir)).filter((n) => n.startsWith(`${spec.id}.new-`)).map((n) => join(dirname(dir), n));
+  } catch {
+    return [];
+  }
 }
 
 async function download(file: ModelFile, target: string, get: typeof fetch, onProgress?: (bytes: number) => void): Promise<void> {
   // The request says nothing about the user, the node or its version.
-  const res = await get(file.url, { headers: { 'user-agent': 'pai-node' } });
+  const res = await get(file.url, { headers: { 'user-agent': 'pai-node' } })
+    .catch(() => { throw new ModelError('The model could not be downloaded. Check the connection and try again: nothing was changed.'); });
   if (!res.ok || !res.body) throw new ModelError(`${file.name} could not be downloaded (HTTP ${res.status}).`);
   const fd = openSync(target, 'w', 0o600);
   let bytes = 0;
@@ -84,7 +105,6 @@ async function download(file: ModelFile, target: string, get: typeof fetch, onPr
       writeSync(fd, chunk);
       onProgress?.(chunk.length);
     }
-    fsyncSync(fd);
   } finally {
     closeSync(fd);
   }
@@ -93,36 +113,42 @@ async function download(file: ModelFile, target: string, get: typeof fetch, onPr
 /**
  * Puts the model into `home`: downloads it, or copies it from a folder that
  * holds the two files (`from`), checks both hashes, and makes the vocabulary
- * file. Everything happens in a folder of its own that is renamed at the end,
- * so a model is either there completely or not at all.
+ * file. Everything happens in a folder that belongs to this call alone and is
+ * renamed at the end, so a model is either there completely or not at all. A
+ * model that is there but damaged is replaced.
  */
 export async function installModel(home: string, opts: { from?: string; spec?: ModelSpec; fetch?: typeof fetch; onProgress?: (bytes: number) => void } = {}): Promise<void> {
   const spec = opts.spec ?? MODEL;
-  if (isInstalled(home, spec)) return;
+  if (isIntact(home, spec)) return;
   const dir = modelDir(home, spec);
-  const staging = `${dir}.new`;
-  rmSync(staging, { recursive: true, force: true });
-  mkdirSync(staging, { recursive: true, mode: 0o700 });
+  mkdirSync(dirname(dir), { recursive: true, mode: 0o700 });
+  // What a stopped install left behind. A younger folder may belong to one that is still at work.
+  for (const old of leftovers(home, spec)) try { if (Date.now() - statSync(old).mtimeMs > 60 * 60 * 1000) rmSync(old, { recursive: true, force: true }); } catch { /* it is gone */ }
+  const staging = mkdtempSync(`${dir}.new-`);
   try {
     for (const file of [spec.files.tokenizer, spec.files.model]) {
-      const target = join(staging, file.name);
-      if (opts.from !== undefined) copyFileSync(join(opts.from, file.name), target);
-      else await download(file, target, opts.fetch ?? fetch, opts.onProgress);
-      check(target, file);
+      if (opts.from !== undefined) copyFileSync(join(opts.from, file.name), join(staging, file.name));
+      else await download(file, join(staging, file.name), opts.fetch ?? fetch, opts.onProgress);
+      check(staging, file);
     }
     buildVocab(join(staging, spec.files.tokenizer.name), join(staging, VOCAB_FILE));
+    check(staging, spec.files.vocab);
     rmSync(join(staging, spec.files.tokenizer.name));
+    if (isIntact(home, spec)) return; // Another install was faster.
     rmSync(dir, { recursive: true, force: true });
     renameSync(staging, dir);
   } catch (err) {
-    rmSync(staging, { recursive: true, force: true });
+    if (isIntact(home, spec)) return;
     if (err instanceof ModelError) throw err;
-    throw new ModelError(opts.from !== undefined ? `The model could not be copied from ${opts.from}.` : 'The model could not be downloaded. Check the connection and try again: nothing was changed.');
+    throw new ModelError(`The model could not be installed (${(err as NodeJS.ErrnoException).code ?? 'unexpected error'}). Nothing was changed.`);
+  } finally {
+    rmSync(staging, { recursive: true, force: true });
   }
 }
 
+/** Removes the model, and what installs that never finished left behind. */
 export function removeModel(home: string, spec: ModelSpec = MODEL): void {
-  rmSync(modelDir(home, spec), { recursive: true, force: true });
+  for (const dir of [modelDir(home, spec), ...leftovers(home, spec)]) rmSync(dir, { recursive: true, force: true });
 }
 
 /** Opens the installed model, or returns undefined if it is not there or cannot be read. */

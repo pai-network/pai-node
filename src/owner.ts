@@ -1113,8 +1113,7 @@ export class Owner {
     // A forget whose erased pages could not be cleared from the write-ahead log at the time (spec 3.5).
     this.store.finishErasing();
     if (this.checkReplaced()) return;
-    // In the background, if search by meaning is on. It never throws.
-    void this.node.meaning?.fill();
+    try { this.node.meaning?.keepUp(); } catch { /* the next minute tries again; the sweep and the backup go on */ }
     this.sweepIfDue();
     this.backupIfDue();
   }

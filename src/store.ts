@@ -75,10 +75,11 @@ CREATE TABLE IF NOT EXISTS link_outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, in
 CREATE TABLE IF NOT EXISTS link_results (device TEXT NOT NULL, ref TEXT NOT NULL, at_ms INTEGER NOT NULL, sealed BLOB NOT NULL, keep_until_ms INTEGER NOT NULL DEFAULT 0, last_sent_ms INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (device, ref));
 CREATE TABLE IF NOT EXISTS link_buffer (device TEXT NOT NULL, seq INTEGER NOT NULL, received_ms INTEGER NOT NULL, sealed BLOB NOT NULL, PRIMARY KEY (device, seq));
 -- Search by meaning: one sealed vector per accepted memory. A vector can be turned back into text, so it
--- counts as the memory (spec 3.5). The two triggers are what ties it to the memory: whatever rewrites or
+-- counts as the memory (spec 3.5). The triggers are what ties it to the memory: whatever rewrites or
 -- deletes a memory's row, in any process and in any version of this program, deletes its vector in the
 -- same transaction. \`model\` names the model, never the content.
-CREATE TABLE IF NOT EXISTS vectors (memory_id TEXT PRIMARY KEY, model TEXT NOT NULL, sealed BLOB NOT NULL);
+CREATE TABLE IF NOT EXISTS vectors (memory_id TEXT NOT NULL, model TEXT NOT NULL, sealed BLOB NOT NULL, PRIMARY KEY (memory_id, model));
+CREATE TRIGGER IF NOT EXISTS vectors_follow_insert AFTER INSERT ON memories BEGIN DELETE FROM vectors WHERE memory_id = NEW.id; END;
 CREATE TRIGGER IF NOT EXISTS vectors_follow_update AFTER UPDATE ON memories BEGIN DELETE FROM vectors WHERE memory_id = OLD.id; END;
 CREATE TRIGGER IF NOT EXISTS vectors_follow_delete AFTER DELETE ON memories BEGIN DELETE FROM vectors WHERE memory_id = OLD.id; END;
 -- Pairs of memories the owner was shown as near-duplicates and keeps apart. Ids only.
@@ -124,6 +125,9 @@ export class TamperedError extends Error {
     super(`The store was modified outside the node: ${what}`);
   }
 }
+
+/** Of the rows of `memories`: accepted, and without a vector of the model that is asked for. */
+const NO_VECTOR = "status = 'accepted' AND NOT EXISTS (SELECT 1 FROM vectors v WHERE v.memory_id = memories.id AND v.model = ?)";
 
 /** One name for a pair of memories, whichever comes first. */
 export function pairKey(x: string, y: string): string {
@@ -675,11 +679,19 @@ export class Store {
 
   // ---- vectors of search by meaning ----------------------------------------
 
-  /** The accepted memories that have no vector of this model yet, newest first. `seen` names the state of the record that was read. */
-  withoutVector(model: string, limit: number): { memory: Memory; seen: Uint8Array }[] {
-    const rows = this.db.prepare(`SELECT ${MEMORY_COLUMNS} FROM memories m WHERE status = 'accepted' AND NOT EXISTS (SELECT 1 FROM vectors v WHERE v.memory_id = m.id AND v.model = ?) ORDER BY rowid DESC LIMIT ?`)
-      .all(model, limit) as unknown as MemoryRow[];
+  /**
+   * Accepted memories that have no vector of this model yet, newest first, or of `ids` those that have none.
+   * `seen` names the state of the record that was read.
+   */
+  withoutVector(model: string, limit: number, ids?: string[]): { memory: Memory; seen: Uint8Array }[] {
+    const among = ids ? 'AND id IN (SELECT value FROM json_each(?))' : '';
+    const rows = this.db.prepare(`SELECT ${MEMORY_COLUMNS} FROM memories WHERE ${NO_VECTOR} ${among} ORDER BY rowid DESC LIMIT ?`)
+      .all(model, ...(ids ? [JSON.stringify(ids)] : []), limit) as unknown as MemoryRow[];
     return rows.flatMap((r) => { const s = this.fromRow(r); return s.kind === 'memory' ? [{ memory: s.memory, seen: r.sealed }] : []; });
+  }
+
+  countWithoutVector(model: string): number {
+    return (this.db.prepare(`SELECT COUNT(*) AS n FROM memories WHERE ${NO_VECTOR}`).get(model) as { n: number }).n;
   }
 
   /**
@@ -692,19 +704,19 @@ export class Store {
     const sealed = sealBytes(this.keys.meaning, `vectors:${model}:${id}`, new Uint8Array(vector.buffer, vector.byteOffset, vector.byteLength));
     return this.db.prepare(
       `INSERT INTO vectors (memory_id, model, sealed) SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM memories WHERE id = ? AND status = 'accepted' AND sealed = ?)
-       ON CONFLICT (memory_id) DO UPDATE SET model = excluded.model, sealed = excluded.sealed`,
+       ON CONFLICT (memory_id, model) DO UPDATE SET sealed = excluded.sealed`,
     ).run(id, model, sealed, id, seen).changes > 0;
   }
 
   /**
-   * The vectors of these memories under this model. Only theirs are opened. One that does not open (it was
+   * The vectors of these memories under this model. Only theirs are read. One that does not open (it was
    * moved to another row, or edited) is dropped, and worked out again later.
    */
   vectorsOf(ids: ReadonlySet<string>, model: string): Map<string, Int8Array> {
     const out = new Map<string, Int8Array>();
     const broken: string[] = [];
-    for (const row of this.db.prepare('SELECT memory_id, sealed FROM vectors WHERE model = ?').iterate(model) as Iterable<{ memory_id: string; sealed: Uint8Array }>) {
-      if (!ids.has(row.memory_id)) continue;
+    const rows = this.db.prepare('SELECT memory_id, sealed FROM vectors WHERE model = ? AND memory_id IN (SELECT value FROM json_each(?))');
+    for (const row of rows.iterate(model, JSON.stringify([...ids])) as Iterable<{ memory_id: string; sealed: Uint8Array }>) {
       try {
         const bytes = openBytes(this.keys.meaning, `vectors:${model}:${row.memory_id}`, row.sealed);
         out.set(row.memory_id, new Int8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength));
@@ -712,12 +724,8 @@ export class Store {
         broken.push(row.memory_id);
       }
     }
-    for (const id of broken) this.db.prepare('DELETE FROM vectors WHERE memory_id = ?').run(id);
+    for (const id of broken) this.db.prepare('DELETE FROM vectors WHERE memory_id = ? AND model = ?').run(id, model);
     return out;
-  }
-
-  countVectors(model: string): number {
-    return (this.db.prepare('SELECT COUNT(*) AS n FROM vectors WHERE model = ?').get(model) as { n: number }).n;
   }
 
   /** Deletes every vector, physically like a forgotten memory. */

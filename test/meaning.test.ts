@@ -2,14 +2,18 @@
 // The tests use a stand-in for the model, so they need no download. The model itself is checked by bench/check-encoder.ts.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { once } from 'node:events';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Worker } from 'node:worker_threads';
 import { after, describe, it } from 'node:test';
 import { buildArchive, restoreArchive } from '../src/backup.ts';
 import { deriveKeys, randomBytes } from '../src/crypto.ts';
 import { type Embedder, normalize, pack } from '../src/meaning/embedder.ts';
-import { installModel, isInstalled, ModelError, type ModelSpec, modelDir } from '../src/meaning/model.ts';
+import { Meaning } from '../src/meaning/meaning.ts';
+import { installModel, isInstalled, isIntact, ModelError, type ModelSpec, modelDir, removeModel, sha256File } from '../src/meaning/model.ts';
+import { buildVocab, Vocab } from '../src/meaning/vocab.ts';
 import { Store } from '../src/store.ts';
 import { DAY, iso, makeNode, rw, T0, type TestNode } from './helpers.ts';
 
@@ -24,8 +28,10 @@ class StandIn implements Embedder {
   readonly dims = 64;
   texts: string[] = [];
   broken = false;
+  damaged = false;
   embed(text: string): Float32Array {
     if (this.broken) throw new Error('the model file is gone');
+    if (this.damaged) return new Float32Array(this.dims).fill(NaN);
     this.texts.push(text);
     const v = new Float32Array(this.dims);
     TOPICS.forEach((t, i) => { if (t.test(text)) v[i] = 1; });
@@ -33,7 +39,7 @@ class StandIn implements Embedder {
     createHash('sha256').update(text).digest().forEach((b, i) => { v[8 + i] = (b - 128) / 2200; });
     return normalize(v);
   }
-  close(): void { /* nothing to close */ }
+  close(): void { if (this.broken) throw new Error('already closed'); }
 }
 
 let files = 0;
@@ -77,30 +83,53 @@ describe('search by meaning', () => {
     assert.equal(await t.node.meaning!.fill(), 0, 'nothing is worked out twice');
   });
 
-  it('finds a memory that has no vector yet by its words, and by what stands only in its value', async () => {
+  it('finds a memory that was just accepted, by meaning, before anything ran in the background', async () => {
+    const t = await on();
+    const a = t.agent('A', everything);
+    const id = add(t, '用户每天早上喝一杯咖啡。');
+    assert.deepEqual(found(t.call(a, 'memory_search', { query: 'espresso habits' })), [id]);
+    assert.deepEqual(vectorIds(t), [id], 'and keeps the vector');
+    const put = t.store.putVector.bind(t.store);
+    t.store.putVector = () => { throw new Error('database is locked'); };
+    const dog = add(t, 'The user has a dog.');
+    assert.deepEqual(found(t.call(a, 'memory_search', { query: '小狗' })), [dog], 'even if the vector cannot be stored');
+    t.store.putVector = put;
+  });
+
+  it('matches words while many readable memories have no vector', async () => {
+    const t = await on();
+    const a = t.agent('A', everything);
+    for (let i = 0; i < 30; i++) add(t, `The user has dog number ${i}, called Spot.`);
+    const id = add(t, 'The user keeps a fern named Moss.');
+    assert.deepEqual(found(t.call(a, 'memory_search', { query: 'fern' })), [id]);
+    assert.deepEqual([t.model.texts, vectorIds(t)], [[], []]);
+  });
+
+  it('finds what stands only in the value', async () => {
     const t = await on();
     const a = t.agent('A', everything);
     const id = add(t, 'The user keeps a fern named Moss.', 'preference.home', { value: { shelf: 'balcony' } });
-    assert.deepEqual(found(t.call(a, 'memory_search', { query: 'fern' })), [id]);
-    assert.deepEqual(t.model.texts, [], 'while most have none, words are matched as without a model');
-    await t.node.meaning!.fill();
-    const later = add(t, 'The user keeps a cactus named Spike.', 'preference.home');
-    assert.deepEqual(found(t.call(a, 'memory_search', { query: 'cactus' })), [later]);
     assert.deepEqual(found(t.call(a, 'memory_search', { query: 'balcony' })), [id]);
   });
 
-  it('falls back to words when the model is missing or stops working', async () => {
+  it('matches words when the model is missing, fails, or gives numbers that are no direction', async () => {
     const t = await on();
     const a = t.agent('A', everything);
     const id = add(t, 'The user drinks espresso.');
     add(t, '用户喝咖啡。');
     await t.node.meaning!.fill();
-    t.model.broken = true;
-    assert.deepEqual(found(t.call(a, 'memory_search', { query: 'espresso' })), [id]);
     add(t, 'The user drinks tea.');
-    assert.equal(await t.node.meaning!.fill(), 0);
-    t.model.broken = false;
-    assert.equal(await t.node.meaning!.fill(), 1);
+    for (const how of ['broken', 'damaged'] as const) {
+      t.model[how] = true;
+      assert.deepEqual(found(t.call(a, 'memory_search', { query: 'espresso' })), [id], how);
+      assert.equal(await t.node.meaning!.fill(), 0, how);
+      assert.deepEqual(t.node.meaning!.status(), { on: true, model: false, missing: 1 }, how);
+      t.model[how] = false;
+    }
+    assert.equal(await t.node.meaning!.fill(), 1, 'nothing useless was stored');
+    const none = new Meaning(t.store, 'stand-in', () => undefined);
+    assert.equal(none.rank('espresso', t.owner.listMemories()), undefined);
+    assert.equal(none.status().model, false);
   });
 
   it('only one process at a time works out vectors', async () => {
@@ -110,7 +139,52 @@ describe('search by meaning', () => {
     for (let i = 0; i < 5; i++) add(one, `The user has dog number ${i}.`);
     assert.deepEqual(await Promise.all([one.node.meaning!.fill(), two.node.meaning!.fill()]), [5, 0]);
     assert.deepEqual(two.model.texts, []);
+    add(one, 'The user takes the train.');
+    assert.equal(await two.node.meaning!.fill(), 1, 'the next one need not wait');
     one.store.close(); two.store.close();
+  });
+
+  it('a process that stopped in the middle, or has no model, does not keep the others from it', async () => {
+    const t = await on();
+    add(t, 'The user has a dog.');
+    const lease = (until_ms: number) => t.store.setSecret('meaning_lease', { holder: 'another', until_ms });
+    lease(Date.now() + 30_000);
+    assert.equal(await t.node.meaning!.fill(), 0);
+    lease(Date.now() - 1);
+    assert.equal(await new Meaning(t.store, 'stand-in', () => undefined).fill(), 0);
+    assert.equal(await t.node.meaning!.fill(), 1);
+    add(t, 'The user drinks tea.');
+    lease(Date.now() + 10 * DAY);
+    assert.equal(await t.node.meaning!.fill(), 1, 'a lease from before the clock was set back');
+  });
+
+  it('the once-a-minute work never runs the model on the thread that answers callers', async () => {
+    const model = new StandIn();
+    const t = makeNode();
+    const started: (() => void)[] = [];
+    const meaning = new Meaning(t.store, model.id, () => model, (done) => { started.push(done); });
+    meaning.keepUp();
+    meaning.turnOn();
+    meaning.keepUp();
+    assert.equal(started.length, 0, 'off, or nothing to do');
+    add(t, 'The user has a dog.');
+    meaning.keepUp();
+    meaning.keepUp();
+    assert.equal(started.length, 1, 'one thread at a time');
+    started[0]();
+    meaning.keepUp();
+    assert.equal(started.length, 2);
+    assert.deepEqual(model.texts, []);
+  });
+
+  it('the thread starts, and ends by itself when there is no model', async () => {
+    const [db, keys] = [newPath(), deriveKeys(randomBytes(32))];
+    const t = await on({ path: db, keys });
+    add(t, 'The user has a dog.');
+    const thread = new Worker(new URL('../src/meaning/worker.ts', import.meta.url), { workerData: { home: join(dir, 'no-model'), db, keys } });
+    assert.deepEqual(await once(thread, 'exit'), [0]);
+    assert.deepEqual([vectorIds(t), t.store.getSecret('meaning_lease')], [[], undefined]);
+    t.store.close();
   });
 });
 
@@ -120,7 +194,7 @@ describe('what a caller can learn', () => {
     const reader = t.agent('Reader', [rw('preference.*', { max_sensitivity: 'medium' })]);
     for (const c of ['The user drinks espresso.', 'The user has a dog.', 'The user goes to bed at ten.']) add(t, c);
     await t.node.meaning!.fill();
-    const ask = () => ['coffee', 'puppy', 'railway', 'penicillin', 'espresso and sleep'].map((query) => t.call(reader, 'memory_search', { query, limit: 1 }));
+    const ask = () => ['coffee', 'puppy', 'railway', 'penicillin', 'espresso and sleep'].map((query) => [1, 10].map((limit) => t.call(reader, 'memory_search', { query, limit })));
     const before = ask();
     // Close to every query, but in a category without a grant, in a restricted one, and too sensitive.
     for (const c of ['coffee', 'dog', 'train', 'penicillin', 'sleep']) {
@@ -130,6 +204,7 @@ describe('what a caller can learn', () => {
       rec.memory.sensitivity = 'high';
       t.store.putMemory(rec);
     }
+    assert.deepEqual(ask(), before, 'while they have no vector');
     await t.node.meaning!.fill();
     assert.equal(vectorIds(t).length, 18);
     assert.deepEqual(ask(), before);
@@ -270,11 +345,15 @@ describe('forgetting and vectors', () => {
     t.store.db.prepare("UPDATE memories SET status = 'forgotten' WHERE id = ?").run(x);
     t.store.db.prepare('DELETE FROM memories WHERE id = ?').run(y);
     assert.deepEqual(vectorIds(t), []);
+    const z = add(t, 'The user goes to bed at ten.');
+    await t.node.meaning!.fill();
+    t.store.db.prepare('INSERT OR REPLACE INTO memories SELECT * FROM memories WHERE id = ?').run(z);
+    assert.deepEqual(vectorIds(t), []);
   });
 });
 
 describe('backups and vectors', () => {
-  it('a backup holds no vector; a restore works out those of the memories it restored, and no others', async () => {
+  it('a backup holds no vector; after a restore, search matches words until the model is there, and then only what was restored gets one', async () => {
     const t = await on();
     t.owner.setupRecovery({ env: {} });
     const [kept, gone] = [add(t, 'The user drinks espresso.'), add(t, 'The user has a dog.')];
@@ -282,10 +361,15 @@ describe('backups and vectors', () => {
     t.owner.forget(gone);
     const archive = buildArchive(t.store, t.owner.identity()!, iso(t.now()));
     const text = JSON.stringify(archive);
-    assert.ok(!/vector|stand-in|search_by_meaning/.test(text));
-    const r = await on();
+    assert.ok(!/vector|stand-in/.test(text));
+    const model = new StandIn();
+    const r = { ...makeNode({ embedder: model }), model };
     restoreArchive(r.store, archive);
+    assert.equal(r.node.meaning!.enabled(), true, 'the owner\'s choice is kept');
     assert.deepEqual(vectorIds(r), []);
+    model.broken = true;
+    assert.deepEqual(found(r.call(r.agent('B', everything), 'memory_search', { query: 'espresso' })), [kept]);
+    model.broken = false;
     await r.node.meaning!.fill();
     assert.deepEqual(vectorIds(r), [kept]);
     assert.deepEqual(r.model.texts, ['The user drinks espresso.']);
@@ -331,34 +415,87 @@ describe('near-duplicates', () => {
     const p = t.call(a, 'memory_propose', { category: 'preference.food', content: '用户喝咖啡。' });
     assert.deepEqual(t.owner.similarTo(t.owner.getMemory(p.id).memory).map((m) => m.id), [id]);
     assert.deepEqual(vectorIds(t), [id]);
+    const slot = add(t, 'The user drinks flat whites.', 'preference.food', { key: 'morning_coffee' });
+    await t.node.meaning!.fill();
+    const q = t.call(a, 'memory_propose', { category: 'preference.food', key: 'evening_coffee', content: 'The user drinks decaf coffee.' });
+    assert.deepEqual(t.owner.similarTo(t.owner.getMemory(q.id).memory).map((m) => m.id), [id], `not ${slot}: two slots are two things`);
   });
 });
 
 describe('installing the model', () => {
+  const tokenizer = (extra = '') => JSON.stringify({
+    added_tokens: [{ content: '<bos>', id: 2 }, { content: '<eos>', id: 1 }], pre_tokenizer: { type: 'Metaspace', prepend_scheme: 'always' }, extra,
+    model: { type: 'BPE', byte_fallback: true, vocab: { '<pad>': 0, '<eos>': 1, '<bos>': 2, '\u2581': 3, a: 4, b: 5, ab: 6, '\u2581ab': 7, '<0xE7>': 8, '<0x8C>': 9, '<0xAB>': 10 } },
+  });
   const file = (name: string, text: string) => ({ name, url: `https://models.invalid/${name}`, bytes: Buffer.byteLength(text), sha256: createHash('sha256').update(text).digest('hex') });
-  const spec: ModelSpec = { id: 'small', name: 'small', license: 'none', source: 'https://models.invalid', files: { model: file('model.onnx', 'numbers'), tokenizer: file('tokenizer.json', 'words') } };
-  const serve = (answers: Record<string, Response>) => (async (url: string | URL | Request) => answers[String(url).split('/').at(-1)!]) as typeof fetch;
+  const good = { 'tokenizer.json': tokenizer(), 'model.onnx': 'numbers' };
+  const built = join(dir, 'expected-vocab.bin');
+  writeFileSync(join(dir, 'expected.json'), good['tokenizer.json']);
+  buildVocab(join(dir, 'expected.json'), built);
+  const spec: ModelSpec = {
+    id: 'small', name: 'small', license: 'none', source: 'https://models.invalid',
+    files: { model: file('model.onnx', good['model.onnx']), tokenizer: file('tokenizer.json', good['tokenizer.json']), vocab: { name: 'vocab.bin', bytes: statSync(built).size, sha256: sha256File(built) } },
+  };
+  let homes = 0;
+  const newHome = (): string => { const home = join(dir, `home-${++homes}`); mkdirSync(home); return home; };
+  /** Answers with these files. `slow` gives the event loop to others between two pieces of a file. */
+  const serve = (files: Record<string, string | undefined>, slow = 0) => (async (url: string | URL | Request) => {
+    const text = files[String(url).split('/').at(-1)!];
+    if (text === undefined) return new Response('', { status: 404 });
+    return new Response(new ReadableStream({ async start(c) { for (const ch of [text.slice(0, 3), text.slice(3)]) { c.enqueue(Buffer.from(ch)); await new Promise((r) => { setTimeout(r, slow); }); } c.close(); } }));
+  }) as typeof fetch;
 
-  it('refuses a file that is not the pinned one, and leaves nothing behind', async () => {
-    for (const [name, answers] of Object.entries({
-      changed: { 'tokenizer.json': new Response('wordz'), 'model.onnx': new Response('numbers') },
-      larger: { 'tokenizer.json': new Response('words and more'), 'model.onnx': new Response('numbers') },
-      missing: { 'tokenizer.json': new Response('', { status: 404 }), 'model.onnx': new Response('numbers') },
-    })) {
-      const home = join(dir, `home-${name}`);
-      mkdirSync(home);
-      await assert.rejects(installModel(home, { spec, fetch: serve(answers) }), ModelError, name);
-      assert.equal(isInstalled(home, spec), false);
-      assert.ok(!existsSync(modelDir(home, spec)));
-      assert.deepEqual(readdirSync(join(home, 'models')), []);
-    }
+  it('installs the pinned files, and makes a word list that reads text', async () => {
+    const home = newHome();
+    await installModel(home, { spec, fetch: serve(good) });
+    assert.ok(isIntact(home, spec));
+    assert.deepEqual(readdirSync(join(home, 'models')), ['small']);
+    assert.deepEqual(readdirSync(modelDir(home, spec)).sort(), ['model.onnx', 'vocab.bin']);
+    assert.deepEqual(new Vocab(join(modelDir(home, spec), 'vocab.bin')).encode('ab  a猫'), [2, 7, 3, 4, 8, 9, 10, 1]);
   });
 
-  it('refuses a wrong file from a folder as well', async () => {
-    const [home, from] = [join(dir, 'home-copy'), join(dir, 'from')];
-    mkdirSync(home); mkdirSync(from);
-    writeFileSync(join(from, 'tokenizer.json'), 'words'); writeFileSync(join(from, 'model.onnx'), 'numberz');
+  it('refuses a file that is not the pinned one, and leaves nothing behind', async () => {
+    for (const [name, files] of Object.entries({
+      changed: { ...good, 'model.onnx': 'numberz' }, larger: { ...good, 'model.onnx': 'numbers and more' }, missing: { ...good, 'model.onnx': undefined },
+      'another tokenizer': { ...good, 'tokenizer.json': tokenizer('x') },
+    })) {
+      const home = newHome();
+      await assert.rejects(installModel(home, { spec, fetch: serve(files) }), ModelError, name);
+      assert.equal(isInstalled(home, spec), false);
+      assert.deepEqual(readdirSync(join(home, 'models')), []);
+    }
+    const [home, from] = [newHome(), newHome()];
+    writeFileSync(join(from, 'tokenizer.json'), good['tokenizer.json']); writeFileSync(join(from, 'model.onnx'), 'numberz');
     await assert.rejects(installModel(home, { spec, from }), /not the expected file/);
-    assert.ok(!existsSync(modelDir(home, spec)));
+    await assert.rejects(installModel(home, { spec, from: join(from, 'nowhere') }), /ENOENT/);
+    await assert.rejects(installModel(home, { spec, fetch: (() => Promise.reject(new TypeError('offline'))) as typeof fetch }), /Check the connection/);
+    assert.deepEqual(readdirSync(join(home, 'models')), []);
+  });
+
+  it('two installs at once do not touch each other\'s files', async () => {
+    const home = newHome();
+    const [bad, first, second] = await Promise.allSettled([
+      installModel(home, { spec, fetch: serve({ ...good, 'model.onnx': 'numberz' }, 9) }),
+      installModel(home, { spec, fetch: serve(good, 3) }), installModel(home, { spec, fetch: serve(good, 3) }),
+    ]);
+    assert.deepEqual([first.status, second.status], ['fulfilled', 'fulfilled']);
+    assert.ok(bad.status === 'rejected' || isIntact(home, spec));
+    assert.ok(isIntact(home, spec));
+    assert.deepEqual(readdirSync(join(home, 'models')), ['small']);
+  });
+
+  it('replaces a damaged model, and clears up after an install that was stopped', async () => {
+    const home = newHome();
+    await installModel(home, { spec, fetch: serve(good) });
+    writeFileSync(join(modelDir(home, spec), 'model.onnx'), 'numberz');
+    assert.ok(isInstalled(home, spec) && !isIntact(home, spec));
+    const [old, young] = ['small.new-old', 'small.new-young'].map((n) => join(home, 'models', n));
+    for (const d of [old, young]) mkdirSync(d);
+    utimesSync(old, 1, 1);
+    await installModel(home, { spec, fetch: serve(good) });
+    assert.ok(isIntact(home, spec));
+    assert.deepEqual([existsSync(old), existsSync(young)], [false, true], 'the younger one may still be at work');
+    removeModel(home, spec);
+    assert.deepEqual(readdirSync(join(home, 'models')), []);
   });
 });

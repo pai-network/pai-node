@@ -20,7 +20,7 @@ const EPS = 1e-5;
 const GLOBAL_EVERY = 3;
 const WINDOW = 64;
 const THETA = 160_000;
-/** 500 characters, the longest content of a memory, stay below this. */
+/** The rest of a longer text is not read. Only a text full of characters that no piece has gets there: 500 Chinese characters are about 310 tokens. */
 const MAX_TOKENS = 512;
 
 /** A weight matrix, stored so that each output is the product of the input with one contiguous row. */

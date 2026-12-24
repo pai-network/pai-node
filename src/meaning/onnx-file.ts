@@ -128,7 +128,7 @@ export class TokenTable {
   /** Adds the vector of one token to `sum`. */
   add(token: number, sum: Float32Array): void {
     if (!(token >= 0 && token < this.rows)) throw new Error('A token is outside the model');
-    readSync(this.fd, this.buf, 0, this.dims, this.offset + token * this.dims);
+    if (readSync(this.fd, this.buf, 0, this.dims, this.offset + token * this.dims) !== this.dims) throw new Error('The model file is damaged');
     const scale = this.scales[token];
     for (let i = 0; i < sum.length; i++) sum[i] += this.buf[i] * scale;
   }

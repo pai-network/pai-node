@@ -3,7 +3,7 @@
 import { b64u, randomBytes } from '../crypto.ts';
 import type { Memory } from '../model.ts';
 import { pairKey, type Store } from '../store.ts';
-import { cosine, type Embedder, pack, unpack } from './embedder.ts';
+import { cosine, type Embedder, embedOrThrow, pack, unpack } from './embedder.ts';
 import { contentWords, cut, NEAR, score, wordShare } from './rank.ts';
 
 const SETTING = 'search_by_meaning';
@@ -12,6 +12,8 @@ const LEASE = 'meaning_lease';
 const LEASE_MS = 60_000;
 /** The model is let go when nothing has used it for this long. Opening it again takes about 0.2 s. */
 const IDLE_MS = 5 * 60_000;
+/** A search works out up to this many characters of missing vectors itself: about half a second for ordinary memories. */
+const CATCH_UP_CHARS = 600;
 
 export class Meaning {
   private readonly store: Store;
@@ -22,12 +24,18 @@ export class Meaning {
   private embedder: Embedder | undefined;
   private lastUse = 0;
   private filling = false;
+  private readonly startWorker: ((done: () => void) => void) | undefined;
 
-  /** `open` opens the installed model, or returns undefined. It is called at the first use, not at the start of the process. */
-  constructor(store: Store, id: string, open: () => Embedder | undefined) {
+  /**
+   * `open` opens the installed model, or returns undefined. It is called at the
+   * first use, not at the start of the process. `startWorker` runs `fill` on
+   * another thread and calls `done` when it has ended (see `keepUp`).
+   */
+  constructor(store: Store, id: string, open: () => Embedder | undefined, startWorker?: (done: () => void) => void) {
     this.store = store;
     this.id = id;
     this.open = open;
+    this.startWorker = startWorker;
   }
 
   /** The owner's switch. It is read from the store each time, so every process follows it at once. */
@@ -59,8 +67,9 @@ export class Meaning {
   }
 
   close(): void {
-    this.embedder?.close();
+    const model = this.embedder;
     this.embedder = undefined;
+    try { model?.close(); } catch { /* its file is already closed */ }
   }
 
   /**
@@ -69,20 +78,30 @@ export class Meaning {
    * it. `readable` holds only memories the caller may read and that the search
    * covers. The access rules come first, and nothing in here ever sees another
    * memory.
+   *
+   * Either every one of them is ranked by meaning or none is. A few that have
+   * no vector yet are worked out on the spot; while many are missing (search by
+   * meaning was just turned on, or the node restored), words are matched.
    */
   rank(query: string, readable: Memory[]): { score: number; m: Memory }[] | undefined {
-    if (!this.enabled()) return undefined;
+    if (readable.length === 0 || !this.enabled()) return undefined;
     const vectors = this.vectors(readable);
-    // Just turned on or restored: until most have a vector, matching words finds more.
-    if (vectors.size < readable.length / 2) return undefined;
-    let meant: Float32Array | undefined;
+    const missing = readable.filter((m) => !vectors.has(m.id));
+    if (missing.reduce((n, m) => n + m.content.length, 0) > CATCH_UP_CHARS) return undefined;
+    let asked: Float32Array;
     try {
-      meant = this.model()?.embed(query);
+      const model = this.model();
+      if (!model) return undefined;
+      asked = embedOrThrow(model, query);
+      for (const { memory, seen } of missing.length > 0 ? this.store.withoutVector(this.id, missing.length, missing.map((m) => m.id)) : []) {
+        const packed = pack(embedOrThrow(model, memory.content));
+        vectors.set(memory.id, unpack(packed));
+        try { this.put(memory.id, seen, packed); } catch { /* the store is busy: the thread stores it later */ }
+      }
     } catch {
-      this.close(); // The model's file was taken away or cannot be read.
+      this.close(); // The model's file was taken away, or it is damaged.
+      return undefined;
     }
-    if (!meant) return undefined;
-    const asked = meant;
     const words = contentWords(query);
     const hits = readable.map((m) => {
       const v = vectors.get(m.id);
@@ -93,27 +112,40 @@ export class Meaning {
   }
 
   /**
+   * Called once a minute by every process that keeps the node open. Lets an
+   * idle model go, and has missing vectors worked out on another thread. Never
+   * on this one: this process may serve an agent, which would feel the pause,
+   * and learn from its length that a memory was accepted that it may not read.
+   */
+  keepUp(): void {
+    if (this.embedder && performance.now() - this.lastUse > IDLE_MS) this.close();
+    if (this.filling || !this.startWorker || !this.enabled() || this.store.countWithoutVector(this.id) === 0 || this.heldByAnother()) return;
+    this.filling = true;
+    this.startWorker(() => { this.filling = false; });
+  }
+
+  /**
    * Works out vectors that are missing: for new memories, after a restore,
-   * after the model changed. Every process that keeps the node open calls this
-   * once a minute. Between two memories it gives way to whatever else the
-   * process has to do. Returns how many vectors it stored.
+   * after the model changed. Between two memories it gives way to whatever
+   * else the thread has to do. Returns how many it worked out: 0 if none is
+   * missing, another process is at it, or the model cannot be used.
    */
   async fill(): Promise<number> {
-    if (this.embedder && performance.now() - this.lastUse > IDLE_MS) this.close();
     if (this.filling) return 0;
     this.filling = true;
-    let stored = 0;
+    let done = 0;
     try {
       while (this.fillOne()) {
-        stored++;
+        done++;
         await new Promise((next) => { setImmediate(next); });
       }
     } catch {
-      this.close(); // The store is closing, or the model cannot be read. The next minute tries again.
+      this.close(); // The store is closing, or the model is damaged. The next minute tries again.
     } finally {
       this.filling = false;
+      try { this.releaseLease(); } catch { /* the store is closed: the lease ends by itself */ }
     }
-    return stored;
+    return done;
   }
 
   private fillOne(): boolean {
@@ -123,34 +155,52 @@ export class Meaning {
     if (!next || !this.holdLease()) return false;
     const model = this.model();
     if (!model) return false;
-    const vector = pack(model.embed(next.memory.content));
-    // Meanwhile another process may have turned this off, and deleted every vector.
+    return this.put(next.memory.id, next.seen, pack(embedOrThrow(model, next.memory.content)));
+  }
+
+  /** Returns false if another process has turned this off meanwhile, and deleted every vector. */
+  private put(id: string, seen: Uint8Array, vector: Int8Array): boolean {
     return this.store.tx(() => {
       if (!this.enabled()) return false;
-      this.store.putVector(next.memory.id, next.seen, this.id, vector);
+      this.store.putVector(id, seen, this.id, vector);
       return true;
     });
+  }
+
+  private heldByAnother(): boolean {
+    const now = Date.now();
+    const lease = this.store.getSecret<{ holder: string; until_ms: number }>(LEASE);
+    // A lease further ahead than its own lifetime was written before the clock moved back: it is not honoured.
+    return lease !== undefined && lease.holder !== this.holder && lease.until_ms > now && lease.until_ms <= now + LEASE_MS;
   }
 
   private holdLease(): boolean {
-    const now = Date.now();
     return this.store.tx(() => {
-      const lease = this.store.getSecret<{ holder: string; until_ms: number }>(LEASE);
-      // A lease further ahead than its own lifetime was written before the clock moved back: it is not honoured.
-      if (lease && lease.holder !== this.holder && lease.until_ms > now && lease.until_ms <= now + LEASE_MS) return false;
-      this.store.setSecret(LEASE, { holder: this.holder, until_ms: now + LEASE_MS });
+      if (this.heldByAnother()) return false;
+      this.store.setSecret(LEASE, { holder: this.holder, until_ms: Date.now() + LEASE_MS });
       return true;
     });
   }
 
-  /** How many accepted memories can be found by meaning, and whether the model is there. */
-  status(): { on: boolean; model: boolean; accepted: number; vectors: number } {
-    const on = this.enabled();
-    return { on, model: on && this.usable(), accepted: this.store.listByStatus('accepted').length, vectors: this.store.countVectors(this.id) };
+  private releaseLease(): void {
+    this.store.tx(() => {
+      if (this.store.getSecret<{ holder: string }>(LEASE)?.holder === this.holder) this.store.deleteSecret(LEASE);
+    });
   }
 
-  private usable(): boolean {
-    try { return this.model() !== undefined; } catch { return false; }
+  /** Whether it is on, whether the model works, and how many accepted memories have no vector yet. */
+  status(): { on: boolean; model: boolean; missing: number } {
+    return { on: this.enabled(), model: this.works(), missing: this.store.countWithoutVector(this.id) };
+  }
+
+  private works(): boolean {
+    try {
+      const model = this.model();
+      return model !== undefined && embedOrThrow(model, 'The user drinks tea.').length === model.dims;
+    } catch {
+      this.close();
+      return false;
+    }
   }
 
   private vectors(memories: Memory[]): Map<string, Float32Array> {
@@ -186,8 +236,11 @@ export class Meaning {
   nearTo(proposal: Memory, memories: Memory[], limit = 3): Memory[] {
     if (!this.enabled()) return [];
     try {
-      const own = this.model()?.embed(proposal.content);
-      if (!own) return [];
+      const model = this.model();
+      if (!model) return [];
+      const own = embedOrThrow(model, proposal.content);
+      // Two memories in slots are two different things (spec 3.4), or the proposal would replace the other.
+      if (proposal.key !== undefined) memories = memories.filter((m) => m.key === undefined);
       const vectors = this.vectors(memories);
       return memories.map((m) => ({ m, near: vectors.has(m.id) ? cosine(own, vectors.get(m.id)!) : 0 }))
         .filter((h) => h.near >= NEAR).sort((x, y) => y.near - x.near).slice(0, limit).map((h) => h.m);

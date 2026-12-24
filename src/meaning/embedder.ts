@@ -5,7 +5,7 @@ export interface Embedder {
   /** Names the model and its version. Vectors of different ids cannot be compared. */
   readonly id: string;
   readonly dims: number;
-  /** A vector of length 1, or all zeros if the text gives none. */
+  /** A vector of length 1. */
   embed(text: string): Float32Array;
   close(): void;
 }
@@ -18,6 +18,15 @@ export function normalize(v: Float32Array): Float32Array {
     const f = 1 / Math.sqrt(square);
     for (let i = 0; i < v.length; i++) v[i] *= f;
   }
+  return v;
+}
+
+/** Runs the model, and refuses the vector that a damaged model gives: one that is not a direction at all. */
+export function embedOrThrow(model: Embedder, text: string): Float32Array {
+  const v = model.embed(text);
+  let square = 0;
+  for (const x of v) square += x * x;
+  if (!(Math.abs(square - 1) < 1e-3)) throw new Error('The model is damaged');
   return v;
 }
 

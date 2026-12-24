@@ -6,13 +6,14 @@ The models are not in the repository. `sh bench/fetch.sh DIR` downloads them int
 
 | Script | What it answers |
 |---|---|
-| `node-search.ts quality\|partial\|speed` | The node's own `memory_search`, off and on: quality on both sets, quality while vectors are missing, and time by number of memories |
+| `node-search.ts quality\|speed` | The node's own `memory_search`, off and on: quality on both sets, and time by number of memories |
 | `check-encoder.ts` | Is the node's own encoder right? Against Hugging Face's tokenizers and ONNX Runtime |
 | `cost.ts [DIR]` | What the encoder costs a process: time to open, memory, time per text |
 | `embed-sets.ts own\|static\|a8m\|e5\|qwen3` | Works out the vectors of both sets with one model, for the scripts below |
 | `evaluate.ts` | The models compared |
 | `settings.ts own` | Chooses the ranking settings on set A alone |
 | `pairs.ts`, `floors.ts` | Can a threshold tell duplicates from contradictions? What does a stricter search lose? |
+| `figures.ts` | The single figures of the document: both sets together, one model against another, questions that share a word with their answer, the closeness of single pairs, how long ONNX Runtime takes to start |
 | `codes.ts`, `check-language-bias.ts` | Look-alike codes; whether a model prefers memories in the query's language |
 | `scan-baseline.ts` | How long search by words takes |
 | `check-tokenizer.ts` | The same check as `check-encoder.ts` for the static model that was not chosen |
