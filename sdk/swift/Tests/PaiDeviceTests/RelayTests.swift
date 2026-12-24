@@ -196,16 +196,20 @@ final class RelayTests: XCTestCase {
     /// Whatever the request is doing when its task is cancelled, it ends as "unreachable". A session that was
     /// closed in between must not be given a request: the system ends the whole app for that.
     func testATaskCancelledAtAnyMomentEndsItsRequest() async throws {
-        let relay = try client(answering: http(200, #"{"messages":[]}"#))
-        for round in 0..<4000 {
-            await withTaskGroup(of: Void.self) { group in
-                for _ in 0..<8 {
-                    group.addTask {
-                        do { _ = try await self.fetch(relay) } catch { XCTAssertEqual(error as? RelayError, .unreachable) }
-                    }
-                }
-                try? await Task.sleep(nanoseconds: 150_000 + UInt64(round % 50) * 17_000)
-                group.cancelAll()
+        // Nobody listens there, so a request costs next to nothing: what counts is how it begins.
+        let server = serve { _, _ in }
+        server.stop()
+        servers = []
+        let relay = try RelayClient(relayUrl, devMap: [relayUrl: "http://127.0.0.1:\(server.port)"], timeout: 2)
+        for round in 0..<3000 {
+            let requests = (0..<4).map { _ in Task { try await self.fetch(relay) } }
+            // The moment that matters is right after a request began. It moves through that time in small steps.
+            let until = DispatchTime.now().uptimeNanoseconds + UInt64(round % 100) * 4000
+            while DispatchTime.now().uptimeNanoseconds < until {}
+            requests.forEach { $0.cancel() }
+            for request in requests {
+                let error = await failure { _ = try await request.value }
+                XCTAssertEqual(error, .unreachable)
             }
         }
     }
