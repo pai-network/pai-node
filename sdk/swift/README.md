@@ -107,7 +107,7 @@ The state holds private keys. Three things come with the package:
 
 When the file is there and its key is not, `open` throws `SealedStateError`. This happens when an app's files came to a new phone without its Keychain. The state cannot be recovered: delete the file and pair again. A `KeychainError` is different: the key could not be read at this moment, for example because the phone was not unlocked since it started. Try again later, and delete nothing.
 
-**Size and speed.** Every save writes the whole state. A sync saves once per page of messages, once per message it sends, once at its end, and once at its start if something has run out. An app keeps its cache small by asking only for the categories it uses. The limits on what a node can make an end point hold are the same as in the other SDKs (50,000 memories, 64 MiB).
+**Size and speed.** Every save writes the whole state. A sync saves once per page of messages, once per message it sends, once at its end, and once at its start if something has run out, or if it is the first since the state was opened or since the relay answered 404. An app keeps its cache small by asking only for the categories it uses. The limits on what a node can make an end point hold are the same as in the other SDKs (50,000 memories, 64 MiB).
 
 ## On a phone
 

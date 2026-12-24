@@ -559,7 +559,9 @@ public actor PaiDevice {
         // What has run out is dropped first, and stored, whether or not the relay can be reached afterwards.
         let before = state.events.count
         expire()
-        if state.events.count != before { try await save() }
+        // An instance also saves before it creates its inbox on the relay, at its first sync and after a 404. If
+        // another instance has deleted that inbox in between, this one is refused here and does not bring it back.
+        if state.events.count != before || !inboxReady { try await save() }
         // A product that does not confirm events gets no new ones: nothing is fetched, so nothing piles up here.
         if tooManyPending { return pending(.eventsNotHandled) }
         do {

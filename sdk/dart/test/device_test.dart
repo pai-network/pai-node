@@ -569,6 +569,34 @@ void main() {
       expect(second.memories(), isEmpty, reason: 'and the second has reloaded what is stored');
     });
 
+    test('a second instance on the same state does not make a deleted inbox again', () async {
+      await b.pair();
+      final second = await b.open();
+      // The owner removes the device. The first one carries it out, and deletes the inbox.
+      b.node.send('unpaired', {});
+      await b.sync();
+      expect(b.relay.inboxes, hasLength(1), reason: 'only the node has one');
+      await expectLater(second.sync(), deviceError('Another instance'));
+      expect(b.relay.inboxes, hasLength(1), reason: 'refused before it asked the relay for anything');
+      expect(second.status, 'unpaired');
+    });
+
+    test('nor does one whose inbox the relay had removed', () async {
+      await b.pair();
+      final second = await b.open();
+      await b.sync(second);
+      // The relay removed the inbox for being idle. The second has seen that, and would make it again next.
+      b.relay.inboxes.remove((await b.stored())['inbox']);
+      expect((await second.sync()).problem, 'relay_404');
+      // Before it does, the first one leaves. It has to be refused once itself, because the second saved last.
+      await expectLater(b.device.sync(), deviceError('Another instance'));
+      await b.device.unpair();
+      expect(b.relay.inboxes, hasLength(1), reason: 'only the node has one');
+      await expectLater(second.sync(), deviceError('Another instance'));
+      expect(b.relay.inboxes, hasLength(1), reason: 'refused before it asked the relay for anything');
+      expect(second.status, 'unpaired');
+    });
+
     test('a second instance that cannot reload does not bring back what was deleted', () async {
       await b.pair(memories: [memory(m1, 'goal.fitness', 'Runs.')]);
       final second = await b.open();

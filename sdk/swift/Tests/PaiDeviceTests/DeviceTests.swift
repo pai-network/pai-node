@@ -558,6 +558,38 @@ final class DeviceTests: XCTestCase {
         XCTAssertEqual(held, [], "and the second has reloaded what is stored")
     }
 
+    func testASecondInstanceOnTheSameStateDoesNotMakeADeletedInboxAgain() async throws {
+        try await pair()
+        let second = try await open()
+        // The owner removes the device. The first one carries it out, and deletes the inbox.
+        try node.send("unpaired", [:])
+        try await sync()
+        XCTAssertEqual(relay.inboxes.value.count, 1, "only the node has one")
+        await assertThrows(DeviceError.self, "Another instance") { _ = try await second.sync() }
+        XCTAssertEqual(relay.inboxes.value.count, 1, "refused before it asked the relay for anything")
+        let status = await second.status
+        XCTAssertEqual(status, .unpaired)
+    }
+
+    func testNorDoesOneWhoseInboxTheRelayHadRemoved() async throws {
+        try await pair()
+        let second = try await open()
+        try await sync(second)
+        // The relay removed the inbox for being idle. The second has seen that, and would make it again next.
+        let inbox = try await stored()["inbox"]!.text
+        relay.inboxes.change { $0[inbox] = nil }
+        let result = try await second.sync()
+        XCTAssertEqual(result.problem?.description, "relay_404")
+        // Before it does, the first one leaves. It has to be refused once itself, because the second saved last.
+        await assertThrows(DeviceError.self, "Another instance") { _ = try await self.device.sync() }
+        _ = try await device.unpair()
+        XCTAssertEqual(relay.inboxes.value.count, 1, "only the node has one")
+        await assertThrows(DeviceError.self, "Another instance") { _ = try await second.sync() }
+        XCTAssertEqual(relay.inboxes.value.count, 1, "refused before it asked the relay for anything")
+        let status = await second.status
+        XCTAssertEqual(status, .unpaired)
+    }
+
     func testASecondInstanceThatCannotReloadDoesNotBringBackWhatWasDeleted() async throws {
         try await pair(memory(m1, "goal.fitness", "Runs."))
         let second = try await open()
