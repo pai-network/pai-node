@@ -164,10 +164,10 @@ class FileStorage implements DeviceStorage {
       final stored = _read();
       if (stored != null && _rev(state) != _rev(stored) + 1) throw StaleStateError();
       // A process that died while saving left its half-written copy, keys included. Nobody else is writing now.
-      final name = _file.uri.pathSegments.last;
+      // Exactly the names made below: another user's file may begin with the whole name of this one.
+      final leftover = RegExp('^${RegExp.escape(_file.uri.pathSegments.last)}\\.[0-9]+\\.tmp\$');
       for (final entry in folder.listSync()) {
-        final other = entry.uri.pathSegments.last;
-        if (entry is File && other.startsWith('$name.') && other.endsWith('.tmp')) entry.deleteSync();
+        if (entry is File && leftover.hasMatch(entry.uri.pathSegments.last)) entry.deleteSync();
       }
       final temp = File('${_file.path}.$pid.tmp');
       final out = temp.openSync(mode: FileMode.write);

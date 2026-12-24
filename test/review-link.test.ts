@@ -479,6 +479,13 @@ describe('review: file storage', () => {
       utimesSync(`${path}.writing`, new Date(Date.now() - 60_000), new Date(Date.now() - 60_000));
       await storage.save({ ...BLANK, rev: 6 });
       assert.equal((await storage.load())?.rev, 6);
+      // So is the half-written copy it left. Not another user's, whose name begins the same way: that one is
+      // being written at this moment.
+      writeFileSync(`${path}.99999.tmp`, 'keys');
+      writeFileSync(`${path}.smith.99999.tmp`, 'keys');
+      await storage.save({ ...BLANK, rev: 7 });
+      assert.equal(existsSync(`${path}.99999.tmp`), false);
+      assert.equal(existsSync(`${path}.smith.99999.tmp`), true);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -505,6 +512,30 @@ describe('review: both device SDKs', () => {
     assert.deepEqual(((await first.storage.load()) as DeviceState).cache, {}, 'the forgotten memory is not back in the stored cache');
     // Having been refused, it has reloaded: it now sees what is stored.
     assert.deepEqual(second.memories(), []);
+  });
+
+  it('a second instance that cannot reload does not bring back what was deleted', async () => {
+    const m = b.t.owner.addMemory({ category: 'goal.fitness', content: 'Wants to swim.' });
+    const first = await b.pair([{ category: 'goal.*', actions: ['read'] }]);
+    let failedLoads = 0;
+    const storage: DeviceStorage = {
+      load: async () => {
+        if (failedLoads-- > 0) throw new Error('disk full');
+        return first.storage.load();
+      },
+      save: (state) => first.storage.save(state),
+    };
+    const second = await PaiDevice.open({ storage, profile: GLASSES, devMap: b.devMap, now: () => b.t.now() });
+    await first.device.unpair();
+    failedLoads = 1;
+    await assert.rejects(second.sync(), /disk full/);
+    // By now it has reloaded, or is refused once more. Either way it writes nothing of what it held.
+    await second.sync().catch(() => {});
+    const state = (await first.storage.load()) as DeviceState;
+    assert.equal(state.keys, undefined, 'the keys are not back');
+    assert.deepEqual(state.cache, {}, 'nor is the memory');
+    assert.equal(second.status, 'unpaired');
+    b.t.owner.forget(m.id); // the other tests here share this node
   });
 
   it('a pairing the relay refuses leaves the end point as it was, and usable', async () => {

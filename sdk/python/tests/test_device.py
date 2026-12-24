@@ -2,6 +2,7 @@
 
 Each test here has a counterpart in the TypeScript SDK's tests; the two SDKs must behave the same.
 """
+import contextlib
 import functools
 import json
 import threading
@@ -28,7 +29,14 @@ class FlakyStorage(MemoryStorage):
     """A storage whose next `failures` saves fail, as a full disk would."""
 
     failures = 0
+    failed_loads = 0
     saves = 0
+
+    def load(self):
+        if self.failed_loads > 0:
+            self.failed_loads -= 1
+            raise OSError("disk full")
+        return super().load()
 
     def save(self, state):
         if self.failures > 0:
@@ -390,6 +398,21 @@ class EventsAndRequests(Bench):
             second.sync()
         self.assertEqual(self.storage.load()["cache"], {}, "the forgotten memory is not back in the stored cache")
         self.assertEqual(second.memories(), [], "and the second has reloaded what is stored")
+
+    def test_a_second_instance_that_cannot_reload_does_not_bring_back_what_was_deleted(self):
+        self.pair(memories=[memory(M1, "goal.fitness", "Runs.")])
+        second = self.open()
+        self.device.unpair()
+        self.storage.failed_loads = 1
+        with self.assertRaises(OSError):
+            second.sync()
+        # By now it has reloaded, or is refused once more. Either way it writes nothing of what it held.
+        with contextlib.suppress(DeviceError):
+            second.sync()
+        state = self.storage.load()
+        self.assertIsNone(state.get("keys"), "the keys are not back")
+        self.assertEqual(state["cache"], {}, "nor is the memory")
+        self.assertEqual(second.status, "unpaired")
 
     def test_what_has_run_out_is_not_served_even_when_the_relay_cannot_be_reached(self):
         expiring = [{**READ_GOALS[0], "expires_at": "2026-12-01T00:00:00.000Z"}]
