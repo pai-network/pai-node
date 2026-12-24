@@ -150,7 +150,7 @@ What remains, stated plainly:
 | 1,000 | 6.8 / 48 ms | 41 / 60 ms | 15 ms |
 | 5,000 | 50 / 107 ms | 120 / 249 ms | 74 ms |
 
-Three runs on different versions, one of them the reviewer's, agree within a quarter for the median by meaning. In a fourth, with the computer fully busy, it was two to three times as long.
+Four runs on successive versions gave 26 to 63 ms, 36 to 99 ms and 91 to 171 ms for the three medians by meaning, depending on how busy the computer was. A fifth, by the reviewer, was close to the table. The run on the final version gave 63, 49 and 91 ms.
 
 The time is mostly the question's own vector, and grows with its length:
 
