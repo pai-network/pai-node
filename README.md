@@ -4,7 +4,7 @@
 
 A reference **PAI home node**: an MCP server that holds one person's memory on their own machine and lets the AI clients they choose read it and propose to it, under the grants they give.
 
-It implements most of the **Core node** profile of [PAI Protocol 0.1](https://github.com/pai-network/pai-protocol) (draft; this version follows protocol commit `e92b91a`): local MCP for AI apps on the same computer, and pairing and the encrypted inbox for AI hardware and maker clouds. The repository also holds a reference **relay** and **device SDKs** in TypeScript, Python and Dart, with a simulated device. It is a first version: see [What is not implemented](#what-is-not-implemented).
+It implements most of the **Core node** profile of [PAI Protocol 0.1](https://github.com/pai-network/pai-protocol) (draft; this version follows protocol commit `e92b91a`): local MCP for AI apps on the same computer, and pairing and the encrypted inbox for AI hardware and maker clouds. The repository also holds a reference **relay** and **device SDKs** in TypeScript, Python, Dart and Swift, with a simulated device. It is a first version: see [What is not implemented](#what-is-not-implemented).
 
 - Six standard tools over MCP stdio: `memory_profile`, `memory_search`, `memory_get`, `memory_propose`, `memory_forget`, `memory_categories`.
 - Every write is a proposal. The node checks it and accepts it, holds it for the owner, or quarantines it. Each grant says up to which sensitivity a source may save without asking.
@@ -210,6 +210,8 @@ These parts are in this repository:
 | Device SDK (TypeScript) and a simulated device | `src/device/` | `node dist/device/sim.js --state ring.json pair --qr "pai-pair:…" --ask "schedule.*:read,propose"` |
 | Device SDK (Python) | `sdk/python/` | `pip install -e sdk/python`; see its [README](sdk/python/README.md) |
 | Device SDK (Dart, for Flutter apps) | `sdk/dart/` | A path dependency for now; see its [README](sdk/dart/README.md) |
+| A small phone app on the Dart SDK | `sdk/flutter-example/` | In the iOS Simulator, or on your own phone; see its [README](sdk/flutter-example/README.md) |
+| Device SDK (Swift, for iOS and Mac apps) | `sdk/swift/` | A local package for now; see its [README](sdk/swift/README.md) |
 
 **See all of it work on this computer**, with nothing leaving it:
 
@@ -336,13 +338,13 @@ Things worth knowing:
 | §7.4 Pairing | Invitations by QR text and by 12-character code (Argon2id drop); a pairing inbox with its own key per invitation; requests checked by MAC and signature and by arrival time; one request per invitation; requests that name a ceiling per entry; approval within what was asked, the ceiling included; device names shown as quoted values; confirmation bound to the request; decline with a MAC; expiry |
 | §8 Inbox, node side | Envelopes in four lengths; signed stream messages; downlink (`snapshot` in parts, `upsert`, `tombstone` for every removal from a cache, `grant_update` with `purge`, `result`, `unpaired`, and `checkpoint` after 24 hours of nothing else); uplink (`propose`, `forget`, `ack`, `resync`) with ordering, buffering and the 24-hour gap rule; answers kept by message id for 31 days, so a repeated request gets its stored answer again and is never applied twice; a late `forget` that waits for the owner; requests older than 30 days refused; acknowledgement tracking |
 | §8.2 Relay profile | The eight requests, signed requests, the four envelope lengths, retention, drops handed out once, rate limits, `listen` as server-sent events |
-| §2.4, §12.1 Device profile | The SDKs (TypeScript, Python and Dart): pairing by QR text, whether the device or its maker's app scans it, and by typed code; streams, starting streams again under a new node key, the cache rules with the 7-day limit on a cache that hears nothing from the node, acting on `unpaired` and acknowledging it, and what the product must delete from its own copies |
+| §2.4, §12.1 Device profile | The SDKs (TypeScript, Python, Dart and Swift): pairing by QR text, whether the device or its maker's app scans it, and by typed code; streams, starting streams again under a new node key, the cache rules with the 7-day limit on a cache that hears nothing from the node, acting on `unpaired` and acknowledging it, and what the product must delete from its own copies |
 
 ## What is not implemented
 
 Stated plainly, so nobody assumes otherwise. This node does **not** yet pass Core node conformance, and it announces no conformance profile.
 
-- **Not a conformance claim.** The behaviour tests here cover the Access, Forgetting, Inbox, Pairing and Portability areas of §12.2, but the protocol's own suite does not exist yet. The node and the relay have not been checked against a second implementation of either. The Device profile has three here, in TypeScript, Python and Dart, and they are checked against each other. The node announces no conformance profile.
+- **Not a conformance claim.** The behaviour tests here cover the Access, Forgetting, Inbox, Pairing and Portability areas of §12.2, but the protocol's own suite does not exist yet. The node and the relay have not been checked against a second implementation of either. The Device profile has four here, in TypeScript, Python, Dart and Swift, and they are checked against each other. The node announces no conformance profile.
 - **Device key updates and relay changes.** A device's `key_update` is not accepted. Because a device answers a change of relays with a `key_update`, the relay cannot be changed while devices are paired: `relay set` refuses, and the devices have to be removed first. The node does rotate its own keys (`node rotate-keys`). (§7.6, §8.7)
 - **Device Passport.** The field is carried and ignored: no device is shown as verified. (§7.4)
 - **Limits of what the node can know about a device.** A copy counts as outstanding until the device acknowledges the message that withdrew it, and an unacknowledged state is sent again after 6 hours, a day, then every 3 days. `unpaired` is sent once, and the node waits 30 days for its acknowledgement. A device that follows the protocol stops using its cache 7 days after it last heard from the node, so a relay that withholds everything delays a deletion by at most that. A device that ignores the protocol cannot be detected.
@@ -351,7 +353,7 @@ Stated plainly, so nobody assumes otherwise. This node does **not** yet pass Cor
 - **The SDK's relay check is by name.** A maker's cloud that accepts invitations from users should pass its own rule (`allowRelay`) or resolve and check addresses itself.
 - **The device bridge** for AI apps on a second computer. (§5.11)
 - **A public relay.** None is operated yet, and the default relay address in the code, `relay.painetwork.net`, is not in service yet. See the section on devices for what that means for setup and for pairing by code.
-- **SDKs for native phone apps and microcontrollers.** The device SDKs are TypeScript and Python, for a service on a server, and Dart, for Flutter apps. The Dart SDK has been run on the Dart VM only, not yet inside an app on a phone. Kotlin, Swift and C do not exist.
+- **SDKs for native Android apps and microcontrollers.** The device SDKs are TypeScript and Python, for a service on a server; Dart, for Flutter apps; and Swift, for native iOS and Mac apps. The Dart and Swift SDKs have been run in the iOS Simulator, not yet on a physical phone. Kotlin and C do not exist.
 - **Identity key rotation.** A leaked recovery key cannot be replaced; the spec has no way to do it either. (§7.6)
 - **A stopped node stays stopped.** A node that found a backup under a newer certificate has no command to start serving again. The way back is a restore into a new home.
 - **Remote MCP** (the Full profile): no Streamable HTTP, tunnel or OAuth. (§6.8)
@@ -392,7 +394,7 @@ npm run typecheck
 
 The tests need no build: Node runs the TypeScript sources directly.
 
-Every push and pull request runs these on GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)), on Linux: the type check, the node's tests, the build, the device demo, and the Python SDK tests (Python 3.11 and 3.14) and the Dart SDK analysis and tests (Dart 3.13 and the current stable release) against the built node. The desktop app is not part of it: its tests need a display, and packaging and signing need a Mac.
+Every push and pull request runs these on GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)), on Linux: the type check, the node's tests, the build, the device demo, and the Python SDK tests (Python 3.11 and 3.14) and the Dart SDK analysis and tests (Dart 3.13 and the current stable release) against the built node; and, on macOS, the Swift SDK tests against it. The Flutter example app is not part of it: its tests need a simulator. The desktop app is not part of it: its tests need a display, and packaging and signing need a Mac.
 
 | Test file | Covers |
 |---|---|
@@ -423,6 +425,8 @@ Every push and pull request runs these on GitHub Actions ([`.github/workflows/ci
 | `test/serve-link.test.ts` | A server started by an AI client passes a forget on to devices by itself; the command line shows what a pairing request asks for and whether a removed device confirmed |
 | `test/review-link.test.ts` | Regression tests for the defects an independent review of this part found: a pairing key that cannot be sealed to, one inbox holding back all others, lost revocations, deletions reported to the product at most once, content traces and edits in the record of what was sent, unbounded tables and logs, unanswered requests, device-supplied text |
 | `sdk/dart/test/` (run there, see its README) | The Dart SDK: every answer of its wire layer against what this implementation computes (`scripts/make-sdk-vectors.mjs`), the same device tests as the Python SDK, and three runs against this node and relay as separate processes |
+| `sdk/swift/Tests/` (run there, see its README) | The Swift SDK: the same inputs and answers as the Dart SDK, the same device tests, and three runs against this node and relay as separate processes |
+| `sdk/flutter-example/integration_test/` (run there, see its README) | The Dart SDK inside a Flutter app in the iOS Simulator, against this node and relay (`sdk/tools/bench.mjs`) |
 | `sdk/python/tests/` (run there, see its README) | The Python SDK: the protocol's vectors, the device's rules, and three runs against this node and relay as separate processes |
 | `test/restore-link.test.ts` | Restoring on a new machine with devices: they follow the new certificate without pairing again; certificates for another identity are not taken over |
 | `test/mcp.test.ts` | End to end over stdio with the official MCP client, on 2026-07-28 and through the 2025 handshake, including elicitation on both |
