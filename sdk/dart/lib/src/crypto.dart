@@ -138,6 +138,10 @@ Uint8List argon2id(String password, Uint8List salt, int opsLimit, int memLimit, 
 Uint8List aeadDecrypt(Uint8List cipherText, Uint8List additionalData, Uint8List nonce, Uint8List key) =>
     _withKey(key, (k) => sodium.crypto.aeadXChaCha20Poly1305IETF.decrypt(cipherText: cipherText, nonce: nonce, key: k, additionalData: additionalData));
 
+/// crypto_aead_xchacha20poly1305_ietf_encrypt.
+Uint8List aeadEncrypt(Uint8List message, Uint8List additionalData, Uint8List nonce, Uint8List key) =>
+    _withKey(key, (k) => sodium.crypto.aeadXChaCha20Poly1305IETF.encrypt(message: message, nonce: nonce, key: k, additionalData: additionalData));
+
 /// Random bytes from libsodium.
 Uint8List randomBytes(int count) => sodium.randombytes.buf(count);
 

@@ -19,4 +19,4 @@ library;
 export 'src/device.dart' show DeviceError, DeviceLimits, DeviceProfile, PaiDevice, SyncResult;
 export 'src/protocol_data.dart' show protocolCommit, protocolNotice;
 export 'src/relay.dart' show RelayApi, RelayClient, RelayError, RelayMessage, isPublicRelayHost, normalizeRelayUrl, parseDevMap;
-export 'src/storage.dart' show DeviceStorage, FileStorage, MemoryStorage, StaleStateError;
+export 'src/storage.dart' show DeviceStorage, FileStorage, MemoryStorage, SealedStateError, StaleStateError;
