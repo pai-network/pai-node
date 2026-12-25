@@ -6,7 +6,7 @@ It is a port of the TypeScript reference SDK in this repository (`src/device`) a
 
 **Read first:** [docs/INTEGRATING.md](../../docs/INTEGRATING.md) ([中文](../../docs/INTEGRATING.zh-CN.md)). It says what a product must do, explains every event, and shows how to test on your own machine. This file only covers the package.
 
-**Status:** pre-release, not published to pub.dev. There is no public relay yet, so this is for building and testing an integration, not for shipping one. It has been run on the Dart VM on macOS, and inside a Flutter app in the iOS Simulator. It has not yet been run on a physical phone or on Android. [`sdk/flutter-example`](../flutter-example/README.md) is that app: a small one that shows the whole integration, with steps for trying it on your own phone.
+**Status:** pre-release, not published to pub.dev. There is no public relay yet, so this is for building and testing an integration, not for shipping one. It has been run on the Dart VM on macOS, and inside a Flutter app in the iOS Simulator and in an Android emulator. It has not yet been run on a physical phone. [`sdk/flutter-example`](../flutter-example/README.md) is that app: a small one that shows the whole integration, with steps for trying it on your own phone.
 
 ## Install
 

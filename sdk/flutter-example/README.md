@@ -41,6 +41,8 @@ node ../tools/bench.mjs -- flutter test integration_test/app_test.dart -d "iPhon
 
 `integration_test/crypto_test.dart` runs the same way and checks that libsodium, as it is built into the app, computes what the reference implementation computes.
 
+In an Android emulator the same tests need one step more: `adb reverse tcp:<port> tcp:<port>` for the two ports in the settings file, before `flutter test`, so that the emulator's own loopback address leads to this computer.
+
 The tests in `test/` need no simulator. They use the same node and relay, and check what the app does when something fails: a full disk, a relay that drops out at the wrong moment, damaged files, a key store that cannot answer.
 
 ```bash
@@ -75,7 +77,7 @@ The simulator has no camera: type the code, with the relay `https://relay.pai.te
 
 ## Try it on your own phone
 
-**Nobody has done this yet.** The app has run in the iOS Simulator only. A release build for iPhones compiles; it has not been started on one. The Android project has not been built.
+**Nobody has done this yet.** The app has run in the iOS Simulator and in an Android emulator only. A release build for iPhones compiles; it has not been started on one.
 
 Build the node first, as above (`npm ci && npm run build`). All commands that start with `node` are for the repository root. The node and the relay for trying things out get a folder of their own:
 
@@ -123,7 +125,7 @@ When you are done, choose **Disconnect this app** and remove the app on the **De
 
 ### Android
 
-A cable is enough, with no tunnel: `adb` lets the phone reach a port of the computer. You need the Android SDK, and probably its NDK and CMake as well, because libsodium comes with native code. Start the relay as in step 1, without `--trust-proxy`. The node gets a relay address that only stands for the local one:
+A cable is enough, with no tunnel: `adb` lets the phone reach a port of the computer. You need the Android SDK with its NDK and CMake, because libsodium and one of Flutter's own plugins are compiled for the phone. Start the relay as in step 1, without `--trust-proxy`. The node gets a relay address that only stands for the local one:
 
 ```bash
 export PAI_RELAY_DEV_MAP=https://relay.pai.test=http://127.0.0.1:4725
@@ -155,4 +157,6 @@ On 2026-12-24, in the iOS Simulator (iPhone 18 Pro, iOS 27.2), against a node an
 - By the tests that run on the computer: a disk that refuses a deletion, a relay that drops out while a removal is confirmed, a damaged or missing copy of the app's own, memories that became too old, a key store that cannot answer, a start in the background, and a QR code seen while the camera page closes.
 - By hand: approval while the app was in the background, an app killed and started again, an app updated over the installed one, typing with a Chinese input method, and the camera permission refused.
 
-Not checked: a real iPhone, any Android device, scanning a code with a camera, and a sync while the phone is locked.
+On 2026-12-25, in an Android emulator (Android 11, arm64), against a node and a relay on the same Mac: the same tests of `integration_test/`, end to end and for libsodium inside the app. By hand, with the release build and the steps above: pairing with a typed code, and an app that was killed and started again.
+
+Not checked: a real iPhone, a real Android phone, scanning a code with a camera, and a sync while the phone is locked.

@@ -178,10 +178,11 @@ void main() {
     final pai = await launch(tester);
     final device = RegExp(r'(dev_[0-9A-Z]{26})').firstMatch(await node(['device', 'list']))!.group(1)!;
     await node(['device', 'remove', device, '--yes']);
-    await until(tester, () => pai.status == 'unpaired', 'the removal arrived');
+    // The state changes as soon as the message is read; the screen follows once everything was deleted.
+    await until(tester, () => shown('Connect to your PAI'), 'the removal arrived');
+    expect(pai.status, 'unpaired');
     expect(pai.memories, isEmpty);
     expect(pai.ownCopy.length, 0);
-    expect(shown('Connect to your PAI'), isTrue);
 
     final watch = Stopwatch()..start();
     await tester.enterText(find.byKey(const Key('code')), 'AAAA-AAAA-AAAA');
