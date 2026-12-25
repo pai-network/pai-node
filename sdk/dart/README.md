@@ -116,7 +116,7 @@ dart test
 
 | Tests | What they check |
 |---|---|
-| `test/wire_test.dart` | The wire layer against `test/vectors.json`: what the reference implementation computes for the same inputs. Canonical JSON (more than 1,600 cases, including numbers as ECMAScript writes them), encodings, envelopes the reference sealed, signatures, relay addresses and request signatures, what a pairing code derives, invitations, drops, requests, confirmations, declines, certificates, stream messages, dates, and the verdict of the reference's schema validator on 7,361 changed objects |
+| `test/wire_test.dart` | The wire layer against `test/vectors.json`: what the reference implementation computes for the same inputs. Canonical JSON (more than 1,600 cases, including numbers as ECMAScript writes them), encodings, envelopes the reference sealed, signatures, relay addresses and request signatures, what a pairing code derives, invitations, drops, requests, confirmations, declines, certificates, stream messages, dates, and the verdict of the reference's schema validator on 7,764 changed objects |
 | `test/device_test.dart` | The device's rules against a small node and a relay in memory: the same tests as the Python SDK's `tests/test_device.py` |
 | `test/relay_test.dart` | The relay client against local servers that misbehave |
 | `test/storage_test.dart` | `FileStorage` |

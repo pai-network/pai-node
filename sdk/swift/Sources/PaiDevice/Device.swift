@@ -435,9 +435,9 @@ public actor PaiDevice {
     public func handled(_ token: Int) async throws {
         await begin()
         defer { end() }
-        let count = min(token - state.eventsDone, state.events.count)
         // An old token, or one that names nothing: there is nothing to confirm.
-        if count <= 0 { return }
+        if token <= state.eventsDone || state.events.isEmpty { return }
+        let count = min(token - state.eventsDone, state.events.count)
         state.events.removeFirst(count)
         state.eventsDone += count
         if state.leaving != nil {

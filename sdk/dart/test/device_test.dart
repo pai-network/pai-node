@@ -548,6 +548,7 @@ void main() {
       ]);
       expect(b.acks(), isEmpty, reason: 'a deletion nobody confirmed is not acknowledged');
       await b.device.handled(seenByA.token); // an old token confirms nothing
+      await b.device.handled(-0x8000000000000000); // nor does one that was never given out
       expect((await b.device.sync()).events, hasLength(1));
       // The Python test also passes no token at all and expects a DeviceError. In Dart the token is an
       // int that cannot be null, so the compiler refuses that call and there is nothing to run.
@@ -690,6 +691,17 @@ void main() {
       b.storage.gate = null;
       gate.release.complete();
       expect((await worker.timeout(const Duration(seconds: 10))).problem, isNull);
+    });
+
+    test('an absurd language tag does not stop what comes after it', () async {
+      await b.pair(memories: [memory(m1, 'goal.fitness', 'Runs.')]);
+      b.node.send('upsert', {
+        'memories': [memory(m2, 'goal.other', 'Swims.', extra: {'lang': 'en${'-a' * 30000}'})],
+      });
+      b.node.send('tombstone', {'ids': [m1]});
+      final events = await b.sync();
+      expect(events, containsAll([equals({'type': 'purge', 'ids': [m1], 'reason': 'deleted'})]));
+      expect(b.device.memories(), isEmpty);
     });
 
     test('holds no more than its limits', () async {

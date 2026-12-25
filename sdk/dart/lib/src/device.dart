@@ -584,10 +584,10 @@ class PaiDevice {
   /// next sync().
   Future<void> handled(int token) => _exclusive(() async {
         final done = _eventsDone();
+        // An old token, or one that names nothing: there is nothing to confirm.
+        if (token <= done || _events.isEmpty) return;
         final wanted = token - done;
         final count = wanted < _events.length ? wanted : _events.length;
-        // An old token, or one that names nothing: there is nothing to confirm.
-        if (count <= 0) return;
         _events.removeRange(0, count);
         _state['events_done'] = done + count;
         if (_leaving) {

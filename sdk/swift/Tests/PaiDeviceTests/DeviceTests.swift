@@ -536,6 +536,7 @@ final class DeviceTests: XCTestCase {
         XCTAssertEqual(left.events, [purge(.deleted, m2)])
         XCTAssertEqual(try acks(), [], "a deletion nobody confirmed is not acknowledged")
         try await device.handled(seenByA.token) // an old token confirms nothing
+        try await device.handled(Int.min) // nor does one that was never given out
         let same = try await device.sync()
         XCTAssertEqual(same.events.count, 1)
         try await device.handled(left.token)
@@ -695,6 +696,16 @@ final class DeviceTests: XCTestCase {
         XCTAssertEqual(sent.map { $0["body"]!["proposals"][0]["content"].text }, (0..<5).map { "Number \($0)." })
         let first = sent[0]["seq"]!.int!
         XCTAssertEqual(sent.map { $0["seq"]!.int! }, Array(first..<first + 5))
+    }
+
+    /// A message that cannot be worked through would stop everything behind it, deletions first of all.
+    func testAnAbsurdLanguageTagDoesNotStopWhatComesAfterIt() async throws {
+        try await pair(memory(m1, "goal.fitness", "Runs."))
+        try node.upsert(memory(m2, "goal.other", "Swims.", ["lang": .string("en" + String(repeating: "-a", count: 30_000))]))
+        try node.tombstone(m1)
+        let events = try await sync()
+        XCTAssertTrue(events.contains(purge(.deleted, m1)))
+        await assertMemories([])
     }
 
     func testHoldsNoMoreThanItsLimits() async throws {

@@ -126,7 +126,7 @@ swift test
 
 | Tests | What they check |
 |---|---|
-| `WireTests` | The wire layer against `vectors.json`, what the reference implementation computes for the same inputs: canonical JSON, encodings, envelopes, signatures, relay addresses, everything of a pairing, stream messages, dates, and the verdict of the reference's schema validator on 7,361 changed objects |
+| `WireTests` | The wire layer against `vectors.json`, what the reference implementation computes for the same inputs: canonical JSON, encodings, envelopes, signatures, relay addresses, everything of a pairing, stream messages, dates, and the verdict of the reference's schema validator on 7,764 changed objects |
 | `DeviceTests` | The device's rules against a small node and a relay in memory: the same tests as the other SDKs' |
 | `RelayTests` | The relay client against local servers that misbehave |
 | `StorageTests`, `KeychainKeyTests` | `FileStorage`; `KeychainKey`, which is skipped where the test program may not use the Keychain |
