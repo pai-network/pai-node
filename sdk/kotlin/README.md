@@ -14,7 +14,7 @@ One source tree makes two packages:
 
 | Package | For | Needs |
 |---|---|---|
-| `net.painetwork:pai-device-android` | Android apps | Android 8 (API 26) or later |
+| `net.painetwork:pai-device-android` | Android apps | Android 8 (API 26) or later. The app is compiled with API 34 or later |
 | `net.painetwork:pai-device` | The JVM: a service, a desktop app, tests | Java 11 or later |
 
 Both need Kotlin 2.2 or later; Android's Gradle plugin 9 brings that by itself. They depend on `kotlinx-coroutines-core`, on OkHttp for HTTP, and on libsodium through [lazysodium](https://github.com/terl/lazysodium-java) (Mozilla Public License 2.0) and JNA (Apache License 2.0 or LGPL). The native libraries work on phones with memory pages of 16 KB.
@@ -115,22 +115,23 @@ Storage is any class that implements `DeviceStorage`: `load()` and `save(state, 
 
 The state holds private keys. Three things come with the packages:
 
-- `FileStorage(file, key)`: one file, written beside the old one, forced to the storage medium and then moved into place, with the revision checked under a file lock. With a key of 32 bytes it is encrypted (XChaCha20-Poly1305). It is readable by its owner only. The TypeScript and Python SDKs' file storages lock in another way, so a file is used by one SDK at a time.
+- `FileStorage(file, key)`: one file, written beside the old one, forced to the storage medium and then moved into place, with the revision checked under a file lock. With a key of 32 bytes it is encrypted (XChaCha20-Poly1305). It is readable by its owner only. The TypeScript, Python and Swift SDKs' file storages lock in another way, so a file is used by one SDK at a time.
 - `KeystoreKey(context, name)`, on Android: a random key for `FileStorage`. The Android Keystore does not give its keys out, so this one lies in a file, encrypted by a key that is in the Keystore and never leaves the phone. It can be read while the screen is locked, so an app can sync in the background.
 - `MemoryStorage`, for tests.
 
 On Android, keep the file under `context.noBackupFilesDir`, as above. A state that came back from a backup on a second phone would be a second live copy of one end point.
 
-When the file is there and its key is not, `open` throws `SealedStateException`. The state cannot be recovered: delete the file and pair again. A `KeystoreKeyException` is different: the key could not be read at this moment, for example because the phone was not unlocked since it started. Try again later, and delete nothing.
+When the file is there and its key is not, `open` throws `SealedStateException`. The state cannot be recovered: delete the file and pair again. A `KeystoreKeyException` is different: the key could not be read at this moment, for example because the phone was not unlocked since it started. Try again later, and delete nothing. The one exception says so in its message: when the file of the key is damaged, waiting does not help. Call `KeystoreKey.delete()`, delete the state file, and pair again.
 
-**Size and speed.** Every save writes the whole state. A sync saves once per page of messages, once per message it sends, once at its end, and once at its start if something has run out, or if it is the first since the state was opened or since the relay answered 404. An app keeps its cache small by asking only for the categories it uses. The limits on what a node can make an end point hold are the same as in the other SDKs (50,000 memories, 64 MiB). An app that asks for very much should know that a full cache does not fit into the memory Android gives an app on a small phone.
+**Size and speed.** Every save writes the whole state. A sync saves once per page of messages, once per message it sends, once at its end, and once at its start if something has run out, or if it is the first since the state was opened or since the relay answered 404. An app keeps its cache small by asking only for the categories it uses. The limits on what a node can make an end point hold are the same as in the other SDKs (50,000 memories, 64 MiB). A cache that full does not fit into the memory a phone gives an app. In an emulator with Android 11, which gives an app 192 MiB, 40,000 memories of one sentence each (12 MiB) were opened in 0.2 seconds and saved in 0.4, and the memory ran out between 12 and 24 MiB, depending on what the memories held. An app that needs more than a few thousand memories should measure it on the smallest phone it supports.
 
 ## On a phone
 
+- Do not write a `Memory`, an event or a `SyncResult` to the log. As text they show everything they hold, the user's memories included.
 - Call `sync()` when the app comes to the front and when a conversation starts. For the times between, a periodic `WorkManager` job with a network constraint can call it; Android decides when it runs. The rule that deletions arrive within a day is otherwise met the next time the app runs. A product whose hardware keeps copies of memories must delete them when its app next learns of a purge.
 - Pairing by QR code: scan with ML Kit or CameraX and pass the text to `pair`. The text starts with `pai-pair:`.
 - The relay is told nothing about the phone: requests carry neither the app's name nor the phone's languages. Cookies, caches and the system's proxy settings are not used.
-- A request ends when its coroutine is cancelled, and the call then throws `CancellationException` as every suspend function does. Do not tie a `sync()` to a screen that may go away: start it in a scope that lives as long as the app, not in `viewModelScope`. A sync that was cut short loses nothing; the next one continues.
+- A request ends when its coroutine is cancelled, and the call then throws `CancellationException` as every suspend function does. Do not tie a `sync()` to a screen that may go away: start it in a scope that lives as long as the app, not in `viewModelScope`. A sync that was cut short loses nothing; the next one continues. A `propose` or `forget` that was cut short may have been queued all the same: its answer then arrives as a `Result` for an id the app was never given.
 
 ## How it is checked
 
@@ -144,7 +145,7 @@ This needs a JDK (17 or later) and nothing else: without an Android SDK, Gradle 
 
 | Tests | What they check |
 |---|---|
-| `WireTest` | The wire layer against `vectors.json`, what the reference implementation computes for the same inputs: canonical JSON, encodings, envelopes, signatures, relay addresses, everything of a pairing, stream messages, dates, and the verdict of the reference's schema validator on 7,361 changed objects |
+| `WireTest` | The wire layer against `vectors.json`, what the reference implementation computes for the same inputs: canonical JSON, encodings, envelopes, signatures, relay addresses, everything of a pairing, stream messages, dates, and the verdict of the reference's schema validator on 7,764 changed objects |
 | `DeviceTest` | The device's rules against a small node and a relay in memory: the same tests as the other SDKs' |
 | `RelayTest` | The relay client against local servers that misbehave |
 | `StorageTest` | `FileStorage` |

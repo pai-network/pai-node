@@ -224,6 +224,14 @@ class StorageTest {
     }
 
     @Test
+    fun aRevisionInsideTheStateIsNotTheStates() = runBlocking<Unit> {
+        file.parentFile!!.mkdirs()
+        file.writeText("""{"cache":{"rev":8,"m":{"rev":9}},"rev":3,"events":[{"rev":7}]}""")
+        for (wrong in listOf(1L, 3L, 8L, 9L, 10L)) assertFailsWith<StaleStateException>("$wrong") { FileStorage(file).save(state("""{"rev":$wrong}"""), wrong) }
+        FileStorage(file).save(state("""{"rev":4}"""), 4)
+    }
+
+    @Test
     fun aFileThatIsNotAStateIsNotOverwritten() = runBlocking<Unit> {
         file.parentFile!!.mkdirs()
         for (text in listOf("not a state", "", "[]", """{"rev":"1"}""")) {

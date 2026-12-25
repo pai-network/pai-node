@@ -15,6 +15,8 @@ android {
         minSdk = 26
         testInstrumentationRunner = "net.painetwork.device.BenchRunner"
         consumerProguardFiles("consumer-rules.pro")
+        // What the libraries it uses ask of an app themselves. Left out, the package would ask for the version it was compiled with.
+        aarMetadata { minCompileSdk = 34 }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11

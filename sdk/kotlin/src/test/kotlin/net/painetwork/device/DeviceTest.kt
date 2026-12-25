@@ -707,6 +707,42 @@ class DeviceTest {
     }
 
     @Test
+    fun aTokenThatWasNeverGivenOutConfirmsNothing() = runBlocking<Unit> {
+        pair(memory(M1, "goal.fitness", "Runs."))
+        node.tombstone(M1)
+        val result = device.sync()
+        for (token in listOf(Long.MIN_VALUE, -1L, 0L, result.token - 1)) {
+            device.handled(token)
+            assertEquals(emptyList(), acks(), "$token")
+            assertEquals(result.events, device.sync().events, "$token")
+        }
+        device.handled(Long.MAX_VALUE) // names all there is
+        assertEquals(1, acks().size)
+    }
+
+    /** A message that cannot be worked through would stop everything behind it, deletions first of all. */
+    @Test
+    fun anAbsurdLanguageTagDoesNotStopWhatComesAfterIt() = runBlocking<Unit> {
+        pair(memory(M1, "goal.fitness", "Runs."))
+        node.upsert(memory(M2, "goal.other", "Swims.", extra = mapOf("lang" to "en" + "-a".repeat(30_000))))
+        node.tombstone(M1)
+        val events = sync()
+        assertTrue(DeviceEvent.Purge(PurgeScope.Memories(listOf(M1)), PurgeReason.DELETED) in events, "$events")
+        assertMemories(emptyList())
+    }
+
+    /** What a save writes is every number in the cache, each time. */
+    @Test
+    fun manyNumbersDoNotMakeASaveSlow() {
+        val numbers = List(200_000) { (it + 1) * 1e-9 }
+        jsonText(numbers) // once to warm up
+        val started = System.nanoTime()
+        jsonText(numbers)
+        val took = (System.nanoTime() - started) / 1_000_000
+        assertTrue(took < 2000, "$took ms") // exact arithmetic took an Android emulator 6.5 seconds
+    }
+
+    @Test
     fun holdsNoMoreThanItsLimits() = runBlocking<Unit> {
         pair()
         val small = memory(M2, "goal.small", "Small.")

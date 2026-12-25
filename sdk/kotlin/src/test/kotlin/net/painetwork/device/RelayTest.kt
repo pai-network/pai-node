@@ -309,6 +309,8 @@ class RelayTest {
             "JSON of the wrong shape" to http(200, "[1,2]"),
             "a list that is not one" to http(200, """{"messages":{"a":1}}"""),
             "bytes that are not text" to "HTTP/1.1 200 X\r\nContent-Length: 2\r\n\r\n".encodeToByteArray() + byteArrayOf(-1, -2),
+            "a length below zero" to "HTTP/1.1 200 X\r\nContent-Length: -5\r\n\r\n{}".encodeToByteArray(),
+            "a length that is no number" to "HTTP/1.1 200 X\r\nContent-Length: 99999999999999999999\r\n\r\n{}".encodeToByteArray(),
             "less than it promised" to "HTTP/1.1 200 X\r\nContent-Length: 90\r\n\r\n{\"messages\":[]}".encodeToByteArray(),
         )
         for ((why, raw) in answers) assertEquals(0, failure(why) { fetch(answering(raw)) }.status, why)
@@ -322,6 +324,24 @@ class RelayTest {
             assertEquals(0, failure("$status") { fetch(relay) }.status, "$status")
         }
         assertEquals(emptyList(), elsewhere.requests.toList(), "nothing was sent to where the redirect pointed")
+    }
+
+    /** The library underneath acts on some of these by itself. What an answer means is for the caller to decide. */
+    @Test
+    fun aRefusalOfAnyKindIsReportedWithItsStatus() = runBlocking<Unit> {
+        val headers = listOf("Retry-After: 0", "PAI-Relay-Status: 200", "Proxy-Authenticate: Basic realm=\"x\"", "WWW-Authenticate: Basic realm=\"x\"")
+        for (status in listOf(300, 304, 400, 401, 407, 408, 410, 421, 500, 503, 599)) {
+            val (relay, server) = client { connection, _ -> connection.send(http(status, "", headers)) }
+            assertEquals(status, failure("$status") { fetch(relay) }.status, "$status")
+            assertEquals(1, server.requests.size, "$status: asked more than once")
+        }
+        assertEquals(emptyList(), fetch(answering(http(200, """{"messages":[]}""", listOf("PAI-Relay-Status: 500")))))
+    }
+
+    /** A name of plain labels passes every rule for relays and can still be one the library will not read. */
+    @Test
+    fun aHostNameThatDoesNotDecodeIsARelayThatCannotBeReached() = runBlocking<Unit> {
+        for (host in listOf("xn--0.com", "xn--a-0.example.com")) assertUnreachable(failure(host) { fetch(RelayClient("https://$host", timeoutMs = 2000)) }, host)
     }
 
     @Test

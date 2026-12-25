@@ -87,8 +87,9 @@ private fun notValid() = DeviceException("The device profile or the requested ac
  * Every pairing generates its own keys and its own inbox, so nothing on the relay links one pairing to another.
  *
  * Calls that change state ([pair], [pairWithCode], [sync], [handled], [propose], [forget], [forgetSlot], [unpair]) run
- * one at a time, in the order they were made. Reading ([memories], [search], [context], [status]) waits for neither the
- * relay nor the storage. All of them can be called from any dispatcher.
+ * one at a time. Those made at the same time from different coroutines may run in any order. Reading ([memories],
+ * [search], [context], [status]) waits for neither the relay nor the storage. All of them can be called from any
+ * dispatcher.
  *
  * A cancelled call ends its request to the relay. What it had already applied is stored, and nothing is lost: the next
  * [sync] goes on from there.
@@ -435,9 +436,9 @@ public class PaiDevice private constructor(
      * kept for the next sync().
      */
     public suspend fun handled(token: Long): Unit = operation {
-        val count = minOf(token - state.eventsDone, state.events.size.toLong()).toInt()
         // An old token, or one that names nothing: there is nothing to confirm.
-        if (count <= 0) return@operation
+        if (token <= state.eventsDone || state.events.isEmpty()) return@operation
+        val count = minOf(token - state.eventsDone, state.events.size.toLong()).toInt()
         state.events.subList(0, count).clear()
         state.eventsDone += count
         if (state.leaving != null) {

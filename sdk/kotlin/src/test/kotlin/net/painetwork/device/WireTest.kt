@@ -513,6 +513,38 @@ class WireTest {
         for (exponent in -323..308) check("1e$exponent".toDouble())
     }
 
+    /** What a save reads of the state it replaces: one number, with the same answer as if all had been read. */
+    @Test
+    fun oneMemberIsReadAsTheWholeObjectWouldBe() {
+        val texts = listOf(
+            """{"rev":7}""", """{}""", """{"a":{"rev":1},"b":[{"rev":2}],"rev":3,"c":{"rev":4}}""", """{"rev":1,"rev":2}""", """{"rev":2,"a":1.5e3,"\u0072ev":5}""",
+            """{"rev":null}""", """{"rev":{"rev":[1,{"a":2}]}}""", """{"rev":[],"a":[1,2,[3,"x\n"]]}""", """[{"rev":1}]""", "7", """"rev"""",
+        )
+        for (text in texts) {
+            val whole = parseJson(text).obj
+            val part = parseMember(text, "rev")
+            assertEquals(whole == null, part == null, text)
+            assertEquals(whole?.filterKeys { it == "rev" }?.let(::jsonText), part?.let(::jsonText), text)
+        }
+        for (text in listOf("", "{", """{"rev":1,}""", """{"a":01,"rev":1}""", """{"a":"\x","rev":1}""", """{"rev":1}}""", """{"a":[1,],"rev":1}""")) {
+            assertFailsWith<JsonException>(text) { parseMember(text, "rev") }
+        }
+    }
+
+    /** Java's engine calls itself for every turn of a repeated group, and a node may send a long text. */
+    @Test
+    fun aLongTextDoesNotExhaustAPattern() {
+        val language = Pattern("^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$")
+        for (count in listOf(0, 1, 2, 50_000)) {
+            val good = "en" + "-a1b2".repeat(count)
+            assertTrue(language.matches(good), "$count")
+            for (bad in listOf("$good-", "$good\n", "$good-123456789", "$good--a", "$good a")) assertFalse(language.matches(bad), "$count ${bad.takeLast(12)}")
+        }
+        // A pattern of another shape that could do the same is refused when the schemas are read, long before a text arrives.
+        for (source in listOf("^(?:ab)*$", "^(?:ab)+$", "(a|b)*", "^(?:a){2,}$", "^x(?:-[A-Za-z0-9]{1,8})*y$")) assertFailsWith<IllegalArgumentException>(source) { Pattern(source) }
+        assertTrue(Pattern("^\\*(?:ab){1,3}$").matches("*abab"))
+    }
+
     /** A phone can be set to a language that writes other digits, or that has two letters i. What goes over the wire stays the same. */
     @Test
     fun theLanguageOfThePhoneChangesNothing() {

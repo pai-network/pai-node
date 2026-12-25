@@ -14,6 +14,8 @@ import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.ConnectionPool
 import okhttp3.Dispatcher
+import okhttp3.Interceptor
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -54,7 +56,7 @@ internal fun relayAuthHeader(method: String, target: String, body: ByteArray?, s
 // be rewritten before use (international names, numbers in other bases, "..", percent escapes), and two implementations
 // that rewrite differently would disagree about which relay an address names. So such an address is refused instead.
 // The other SDKs use the same expression.
-private val RELAY_URL = Pattern("""^https://([A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*)(?::([0-9]{1,5}))?((?:/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)*)/?$""")
+private val RELAY_URL = Pattern("""^https://([A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*)(?::([0-9]{1,5}))?((?:/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)*)/?$""", short = true) // 256 characters at most, see RelayAddress
 private val OPAQUE = Pattern("^[A-Za-z0-9_-]{1,64}$")
 private val RETRY = Pattern("^[0-9]{1,9}$")
 private val INTERNAL_SUFFIX = Pattern("""(?:^|\.)(?:localhost|local|internal|lan|home|intranet|corp|test|invalid|example)$""")
@@ -151,7 +153,9 @@ public class RelayClient(url: String, private val now: () -> Long = ::systemCloc
 
     private suspend fun request(method: String, path: String, body: ByteArray? = null, signSk: ByteArray? = null, contentType: MediaType? = null, cap: Long = 1024, discard: Boolean = false): Answer {
         val target = address.path + path
-        val request = Request.Builder().url(connectTo + target).method(method, body?.let { OneShotBody(it, contentType) })
+        // A host name of plain labels can still be none: the library reads "xn--" and refuses what does not decode.
+        val address = (connectTo + target).toHttpUrlOrNull() ?: throw unreachable()
+        val request = Request.Builder().url(address).method(method, body?.let { OneShotBody(it, contentType) })
             // Left alone, the client names itself and its version.
             .header("User-Agent", "pai-device")
             .header("Accept-Encoding", "identity")
@@ -174,10 +178,10 @@ public class RelayClient(url: String, private val now: () -> Long = ::systemCloc
                 override fun onResponse(call: Call, response: Response) {
                     try {
                         outcome.complete(response.use { read(it, cap, discard) })
-                    } catch (e: RelayException) {
-                        outcome.completeExceptionally(e)
-                    } catch (_: IOException) { // cut off, or cancelled
-                        outcome.completeExceptionally(unreachable())
+                    } catch (e: Throwable) {
+                        // Cut off, or cancelled, or an answer the library has no exception of its own for. Whatever it is,
+                        // it ends here: on this thread it would end the whole app, and the caller would wait for nothing.
+                        outcome.completeExceptionally(e as? RelayException ?: unreachable())
                     }
                 }
             })
@@ -188,7 +192,7 @@ public class RelayClient(url: String, private val now: () -> Long = ::systemCloc
     }
 
     private fun read(response: Response, cap: Long, discard: Boolean): Answer {
-        val status = response.code
+        val status = response.header(STATUS)?.toInt() ?: throw unreachable()
         if (status in 200..299) {
             // Nothing in such an answer is needed: it is not read, so its size cannot matter.
             if (discard) return Answer(status)
@@ -197,7 +201,7 @@ public class RelayClient(url: String, private val now: () -> Long = ::systemCloc
             return Answer(status, source.readByteArray())
         }
         // A relay does not redirect. One that tries is not followed, and is no use.
-        if (status < 400) throw unreachable()
+        if (status in REDIRECTS) throw unreachable()
         // Whole seconds only, as the spec's relay sends them. Anything else is read as no advice at all, and so is a header sent twice.
         val retry = response.headers("Retry-After").singleOrNull()?.takeIf(RETRY::matches)?.toInt() ?: 0
         return Answer(status, retryAfter = retry.takeIf { it > 0 })
@@ -268,6 +272,21 @@ public class RelayClient(url: String, private val now: () -> Long = ::systemCloc
     private companion object {
         val JSON = "application/json".toMediaType()
         val BYTES = "application/octet-stream".toMediaType()
+        val REDIRECTS = setOf(301, 302, 303, 307, 308)
+        const val STATUS = "PAI-Relay-Status"
+
+        /**
+         * Hides the status from the library, which acts on some by itself: it repeats a request answered with 503 and
+         * "Retry-After: 0", and fails on a 407. What an answer means is decided here only. A header of this name that
+         * the relay sent is replaced.
+         */
+        val plainAnswers = Interceptor { chain -> chain.proceed(chain.request()).let { it.newBuilder().code(200).header(STATUS, it.code.toString()).build() } }
+
+        private fun relayThread(work: Runnable) = Thread(work, "pai-device relay").apply {
+            isDaemon = true
+            // The library reports a failure it did not expect to the call, and then throws it again on this thread, where it would end the app.
+            setUncaughtExceptionHandler { _, _ -> }
+        }
 
         /**
          * One for all relays. It keeps no cookies, no cache and no connections: a phone cuts the connections of an app
@@ -277,6 +296,7 @@ public class RelayClient(url: String, private val now: () -> Long = ::systemCloc
         val http: OkHttpClient by lazy {
             OkHttpClient.Builder()
                 .proxy(Proxy.NO_PROXY)
+                .addNetworkInterceptor(plainAnswers)
                 .followRedirects(false)
                 .followSslRedirects(false)
                 .retryOnConnectionFailure(false)
@@ -284,7 +304,11 @@ public class RelayClient(url: String, private val now: () -> Long = ::systemCloc
                 .readTimeout(0, TimeUnit.MILLISECONDS)
                 .writeTimeout(0, TimeUnit.MILLISECONDS)
                 .connectionPool(ConnectionPool(0, 1, TimeUnit.MILLISECONDS))
-                .dispatcher(Dispatcher(Executors.newCachedThreadPool { work -> Thread(work, "pai-device relay").apply { isDaemon = true } }).apply { maxRequestsPerHost = maxRequests })
+                .dispatcher(Dispatcher(Executors.newCachedThreadPool(::relayThread)).apply {
+                    // For a service with many end points: a relay that does not answer holds up its own requests, and not those to others.
+                    maxRequests = 512
+                    maxRequestsPerHost = 64
+                })
                 .build()
         }
     }

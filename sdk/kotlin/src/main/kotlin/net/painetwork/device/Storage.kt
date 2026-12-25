@@ -70,8 +70,8 @@ public class MemoryStorage : DeviceStorage {
  * Device state in one file.
  *
  * - A save is refused unless it is the next revision after what the file holds. The check and the write happen under a
- *   lock on a file beside it, so two processes that open the same file by mistake cannot both win. The TypeScript and
- *   Python SDKs' file storages lock in another way, so a file is used by one SDK at a time.
+ *   lock on a file beside it, so two processes that open the same file by mistake cannot both win. The TypeScript,
+ *   Python and Swift SDKs' file storages lock in another way, so a file is used by one SDK at a time.
  * - The state is written beside the old file, forced to the storage medium, and moved into place.
  * - The file is readable by its owner only.
  * - With a [key] of 32 bytes the file is encrypted (XChaCha20-Poly1305). Without one it is not, beyond what the system
@@ -113,10 +113,13 @@ public class FileStorage(file: File, key: ByteArray? = null) : DeviceStorage {
 
     private fun read(): ByteArray? = try { decode(Files.readAllBytes(file)) } catch (_: NoSuchFileException) { null }
 
+    /** The number of the revision these bytes are; 0 if they do not say, null if they are no state. */
+    private fun revisionOf(state: ByteArray): Long? = parseMember(utf8OrNull(state) ?: throw JsonException(), "rev")?.let { if ("rev" in it) it["rev"].whole else 0 }
+
     private fun write(state: ByteArray, revision: Long) {
         val bytes = encode(state)
         withLockBeside(file) {
-            read()?.let { stored -> if (parseJson(stored).obj?.let { if ("rev" in it) it["rev"].whole else 0 }?.plus(1) != revision) throw StaleStateException() }
+            read()?.let { stored -> if (revisionOf(stored)?.plus(1) != revision) throw StaleStateException() }
             replaceFile(file, bytes)
         }
     }

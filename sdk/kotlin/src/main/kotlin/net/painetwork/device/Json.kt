@@ -6,9 +6,6 @@
 // numbers as they were spelled, or accept text that is not JSON.
 package net.painetwork.device
 
-import java.math.BigDecimal
-import java.math.MathContext
-import java.math.RoundingMode
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.CodingErrorAction
@@ -77,8 +74,15 @@ internal fun parseJson(bytes: ByteArray): Any? = parseJson(utf8OrNull(bytes) ?: 
  */
 internal fun parseJson(text: String): Any? = JsonReader(text).whole()
 
-private class JsonReader(private val text: String) {
+/** Reads the text of one object, but keeps only its member [name]: an object that may be large is not built for one number. Null if it is no object. */
+internal fun parseMember(text: String, name: String): JsonObject? = JsonReader(text, only = name).whole().obj
+
+private val DIGITS: Array<Any> = Array(10) { it.toDouble() }
+
+/** With [only], checks the whole text and keeps, of an object, just the member of that name. */
+private class JsonReader(private val text: String, private val only: String? = null) {
     private var at = 0
+    private var keeps = true
 
     fun whole(): Any? {
         val value = value(0)
@@ -115,10 +119,11 @@ private class JsonReader(private val text: String) {
         at++
         space()
         val out = ArrayList<Any?>()
-        if (peek == ']') { at++; return out }
+        if (peek == ']') { at++; return emptyList() }
         if (depth >= MAX_DEPTH) throw JsonException()
         while (true) {
-            out.add(value(depth + 1))
+            val item = value(depth + 1)
+            if (keeps) out.add(item)
             space()
             if (peek == ']') { at++; return out }
             take(',')
@@ -129,7 +134,7 @@ private class JsonReader(private val text: String) {
         at++
         space()
         val out = LinkedHashMap<String, Any?>()
-        if (peek == '}') { at++; return out }
+        if (peek == '}') { at++; return emptyMap() }
         if (depth >= MAX_DEPTH) throw JsonException()
         while (true) {
             space()
@@ -137,7 +142,9 @@ private class JsonReader(private val text: String) {
             val name = string()
             space()
             take(':')
-            out[name] = value(depth + 1)
+            if (depth == 0 && only != null) keeps = name == only
+            val value = value(depth + 1)
+            if (keeps) out[name] = value
             space()
             if (peek == '}') { at++; return out }
             take(',')
@@ -156,7 +163,7 @@ private class JsonReader(private val text: String) {
         if (at == start) throw JsonException()
     }
 
-    private fun number(): Double {
+    private fun number(): Any? {
         val start = at
         if (peek == '-') at++
         if (peek == '0') at++ else digits()
@@ -166,6 +173,9 @@ private class JsonReader(private val text: String) {
             if (peek == '+' || peek == '-') at++
             digits()
         }
+        if (!keeps) return null
+        // A single digit is common, and one object does for all of them.
+        if (at == start + 1) return DIGITS[text[start] - '0']
         // The nearest double; a number too large for one is infinite, which has no canonical form.
         return text.substring(start, at).toDouble()
     }
@@ -290,11 +300,11 @@ internal fun numberText(value: Number): String {
     if (x.isNaN() || x.isInfinite()) throw CanonicalizationException("A number that is not finite has no canonical form")
     if (x == 0.0) return "0"
     if (x > -TWO_53 && x < TWO_53 && x == Math.rint(x)) return x.toLong().toString()
-    val shortest = shortest(Math.abs(x))
-    val digits = shortest.unscaledValue().toString()
+    val shortest = ShortestDecimal.of(Math.abs(x))
+    val digits = shortest.digits.toString()
     // ECMA-262, Number::toString, with k digits and n = point, the place of the decimal point in them.
     val k = digits.length
-    val point = k - shortest.scale()
+    val point = k + shortest.exponent
     val text = when {
         point in k..21 -> digits + "0".repeat(point - k)
         point in 1..21 -> digits.substring(0, point) + "." + digits.substring(point)
@@ -305,23 +315,4 @@ internal fun numberText(value: Number): String {
         }
     }
     return if (x < 0) "-$text" else text
-}
-
-/**
- * The shortest decimal number that reads back as this double and, of those, the one nearest to it. Java's own
- * `toString` is not used for it: before Java 19, and on Android, it sometimes writes a digit too many.
- */
-private fun shortest(x: Double): BigDecimal {
-    val exact = BigDecimal(x)
-    fun reads(digits: Int): BigDecimal? = listOf(RoundingMode.DOWN, RoundingMode.UP)
-        .map { exact.round(MathContext(digits, it)) }
-        .filter { it.toString().toDouble() == x } // by way of its text, as the reader will: BigDecimal has its own conversion
-        .minWithOrNull(compareBy({ (it - exact).abs() }, { it.unscaledValue().testBit(0) })) // of two equally near, the even one
-    // What Java writes reads back, so it has enough digits. A number that can be written with fewer can also be
-    // written with any count in between, so the search goes down from there.
-    var digits = BigDecimal(x.toString()).stripTrailingZeros().precision()
-    var found = reads(digits)
-    while (found == null) found = reads(++digits)
-    while (digits > 1) found = reads(--digits) ?: break
-    return found.stripTrailingZeros()
 }

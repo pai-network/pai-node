@@ -13,12 +13,17 @@ import java.nio.file.NoSuchFileException
 import java.security.GeneralSecurityException
 import java.security.KeyStore
 import java.security.ProviderException
+import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** The key cannot be read or made now. That does not say it is gone. */
+/**
+ * The key cannot be read or made now. That does not say it is gone: try again later, and after the phone was started
+ * anew. Only when the message says that the file of the key is damaged is there nothing to wait for: call
+ * [KeystoreKey.delete], delete the state file, and pair again.
+ */
 public class KeystoreKeyException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
 /**
@@ -34,7 +39,7 @@ public class KeystoreKeyException(message: String, cause: Throwable? = null) : E
 public class KeystoreKey(context: Context, name: String) {
     private val context: Context = context.applicationContext ?: context
     private val alias = "net.painetwork.pai-device.$name"
-    private val file = File(this.context.noBackupFilesDir, "pai-device-keys/$name.key").toPath()
+    private val file by lazy { File(this.context.noBackupFilesDir, "pai-device-keys/$name.key").toPath() } // asks the disk, so not on the caller's thread
 
     init { require(Regex("[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}").matches(name)) { "The name of a key has letters, digits, _, - and . only, and at most 64 of them" } }
 
@@ -50,6 +55,8 @@ public class KeystoreKey(context: Context, name: String) {
         forceFolder(file.parent)
         keystore().deleteEntry(alias)
     }
+
+    private fun damaged(cause: Throwable? = null) = KeystoreKeyException("The file of the key is damaged. Delete the key, and pair again.", cause)
 
     private suspend fun <T> locked(work: () -> T): T = withContext(Dispatchers.IO) {
         // Before the phone was first unlocked after a start, the app's files look as if they were not there.
@@ -67,25 +74,43 @@ public class KeystoreKey(context: Context, name: String) {
 
     private fun read(): ByteArray? {
         val sealed = try { Files.readAllBytes(file) } catch (_: NoSuchFileException) { return null }
-        // Null only if the Keystore has no such key, which is so when the file came from another phone. Its key is then
-        // gone for good. (`containsAlias` is not asked: it also says no when the Keystore does not answer.)
-        val wrapping = keystore().getKey(alias, null) as SecretKey? ?: return null
-        if (sealed.size != IV_BYTES + KEY_BYTES + TAG_BYTES) throw KeystoreKeyException("The file of the key is damaged. Delete the key, and pair again.")
+        // The Keystore has no such key if the file came from another phone. The file is then of no use, ever. But it
+        // also says so when it does not work at the moment, and then a new key would be made over the good one.
+        val wrapping = wrapping() ?: run {
+            proveKeystore()
+            wrapping() ?: return null
+        }
+        if (sealed.size != IV_BYTES + KEY_BYTES + TAG_BYTES) throw damaged()
         val cipher = Cipher.getInstance(CIPHER)
         cipher.init(Cipher.DECRYPT_MODE, wrapping, GCMParameterSpec(TAG_BYTES * 8, sealed, 0, IV_BYTES))
         cipher.updateAAD(utf8(alias))
-        return cipher.doFinal(sealed, IV_BYTES, sealed.size - IV_BYTES)
+        return try { cipher.doFinal(sealed, IV_BYTES, sealed.size - IV_BYTES) } catch (e: AEADBadTagException) { throw damaged(e) }
     }
+
+    private fun wrapping() = keystore().getKey(alias, null) as SecretKey?
+
+    /** Makes a key only to see that the Keystore gives it back, which it does if it works. */
+    private fun proveKeystore() {
+        val probe = "$alias#probe" // no name has this sign
+        generate(probe)
+        try {
+            if (keystore().getKey(probe, null) == null) throw KeystoreKeyException("The Android Keystore does not answer.")
+        } finally {
+            keystore().deleteEntry(probe)
+        }
+    }
+
+    private fun generate(alias: String): SecretKey = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, PROVIDER).apply {
+        init(
+            KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setKeySize(256).setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build(),
+        )
+    }.generateKey()
 
     private fun make(): ByteArray {
         // A file whose key is gone goes first: a file and a Keystore key that do not belong together would never be told apart from a damaged one.
         if (Files.deleteIfExists(file)) forceFolder(file.parent)
-        val wrapping = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, PROVIDER).apply {
-            init(
-                KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-                    .setKeySize(256).setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build(),
-            )
-        }.generateKey()
+        val wrapping = generate(alias)
         val key = randomBytes(KEY_BYTES)
         val cipher = Cipher.getInstance(CIPHER)
         cipher.init(Cipher.ENCRYPT_MODE, wrapping)
