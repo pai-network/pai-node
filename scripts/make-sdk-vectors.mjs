@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Writes vectors.json for the Dart and Swift SDKs: what the reference
+// Writes vectors.json for the Dart, Swift and Kotlin SDKs: what the reference
 // implementation in this repository computes for a fixed set of inputs. An SDK
 // in another language runs the same inputs and must get the same answers, byte
 // for byte. Keys come
@@ -330,6 +330,6 @@ const vectors = {
   schema_bases: bases.map(([schema, value]) => ({ schema, value })), schema_cases: schemaCases, schema_extras: schemaExtras, dates, timestamps,
 };
 const text = `${JSON.stringify(vectors)}\n`;
-for (const path of ['sdk/dart/test/vectors.json', 'sdk/swift/Tests/PaiDeviceTests/vectors.json']) writeFileSync(`${root}${path}`, text);
+for (const path of ['sdk/dart/test/vectors.json', 'sdk/swift/Tests/PaiDeviceTests/vectors.json', 'sdk/kotlin/src/test/resources/vectors.json']) writeFileSync(`${root}${path}`, text);
 const count = (v) => (Array.isArray(v) ? v.length : 0);
 console.error(`vectors: ${schemaCases.length} schema cases (${schemaCases.filter((c) => c.valid).length} valid), ${jcs.length} canonical JSON cases, ${dates.length} dates, ${count(urls)} relay addresses, ${(text.length / 1024).toFixed(0)} KiB`);

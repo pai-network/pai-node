@@ -22,10 +22,10 @@
 | Node: keys, certificate, pairing, streams, Devices page (`src/link`, `ui/`) | Built |
 | Device SDK, TypeScript (`src/device`), with a simulated device | Built |
 | Device SDK, Python (`sdk/python`) | Built |
-| Device SDK, Dart (`sdk/dart`), for Flutter apps, with an example app (`sdk/flutter-example`) | Built. Run in the iOS Simulator, not yet on a physical phone. |
+| Device SDK, Dart (`sdk/dart`), for Flutter apps, with an example app (`sdk/flutter-example`) | Built. Run in the iOS Simulator and an Android emulator, not yet on a physical phone. |
 | Device SDK, Swift (`sdk/swift`), for native iOS and Mac apps | Built. Run in the iOS Simulator, not yet on a physical phone. |
 | Run-through of all three classes on one computer (`npm run demo:devices`) | Built |
-| Device SDK for native Android apps (Kotlin) | Not built |
+| Device SDK, Kotlin (`sdk/kotlin`), for native Android apps and the JVM | Built. Run on the JVM and in an Android emulator, not yet on a physical phone. |
 | Device SDK for microcontrollers (C) | Not built. Waits on a spec question (H14). |
 | Device bridge for a second computer (§5.11 of the spec) | Not built |
 | Integration with a real product | Not done |
@@ -54,7 +54,7 @@ For the spec, a "device" is whatever holds a device key pair, owns an inbox on t
 | Placement | Who holds the keys and the cache | Pairs as | Fits | SDK today |
 |---|---|---|---|---|
 | **Cloud** | The maker's cloud service | `kind: "cloud"` | Any product whose AI runs in the maker's cloud. One integration covers every device model the maker sells. | TypeScript, Python |
-| **App** | The maker's phone app | `kind: "device"` (§7.1 allows the keys to live in the app) | Makers who do not want their cloud to keep a copy | Dart, for Flutter apps; Swift, for native iOS apps. None for native Android apps. |
+| **App** | The maker's phone app | `kind: "device"` (§7.1 allows the keys to live in the app) | Makers who do not want their cloud to keep a copy | Dart, for Flutter apps; Swift, for native iOS apps; Kotlin, for native Android apps. |
 | **Hardware** | The device itself | `kind: "device"` | Devices that act on memory locally, for example going quiet during `schedule.today#focus`, or that run a model on the device | None yet |
 
 **The default is the cloud.** The reasoning:
@@ -144,7 +144,7 @@ The relay (`src/relay`) is one process with one data file: the eight requests of
 
 ## 6. The device SDKs
 
-Four exist: TypeScript (the reference), Python (for a maker's service), Dart (for Flutter apps) and Swift (for native iOS and Mac apps). They behave the same, message for message, and keep their state in the same shape. Each is tested against the protocol's vectors. The Python, Dart and Swift ones are also tested against the reference node and relay as separate processes, and the Dart and Swift ones against what the reference computes for a fixed set of inputs (`scripts/make-sdk-vectors.mjs`). None has been run on a physical phone yet.
+Five exist: TypeScript (the reference), Python (for a maker's service), Dart (for Flutter apps), Swift (for native iOS and Mac apps) and Kotlin (for native Android apps and the JVM). They behave the same, message for message, and keep their state in the same shape. Each is tested against the protocol's vectors. The Python, Dart, Swift and Kotlin ones are also tested against the reference node and relay as separate processes, and the Dart, Swift and Kotlin ones against what the reference computes for a fixed set of inputs (`scripts/make-sdk-vectors.mjs`). None has been run on a physical phone yet.
 
 What an SDK does: pairing by QR text and by code; signing and encryption; streams with ordering, buffering, resending and snapshots; starting streams again under a new node key; the cache and its rules; rendering memories for a prompt; and telling the product what it must delete.
 
@@ -156,7 +156,6 @@ A cloud that serves many users keeps one state per user. Every pairing generates
 
 | SDK | For | Note |
 |---|---|---|
-| Kotlin | Native Android apps | The app placement. Flutter apps use the Dart SDK. |
 | C | Microcontrollers | Checking a signature needs the received object in canonical form (RFC 8785), including its number formatting. That is heavy on a small device. The spec has this as an open question (H14); the C SDK waits for it. |
 
 ## 7. A second computer, and other hosts for the node
@@ -177,7 +176,7 @@ A cloud that serves many users keeps one state per user. Every pairing generates
 | 6 | Python SDK | Done |
 | 7 | First real product: a maker's gateway pairs as a cloud | Not started. It changes another project and needs that project's go-ahead. |
 | 8 | A public relay | Not started. Decided on 2026-11-24: PAI runs it at `relay.painetwork.net`, on AWS. Not deployed yet. |
-| 9 | Phone SDKs (Dart first) | Dart and Swift done, run in the iOS Simulator, not yet on a physical phone. Kotlin not started. |
+| 9 | Phone SDKs (Dart first) | Dart, Swift and Kotlin done. Dart and Swift run in the iOS Simulator, Dart and Kotlin in an Android emulator, none yet on a physical phone. |
 | 10 | Device bridge for a second computer | Not started |
 | 11 | C SDK | Waits on H14 |
 

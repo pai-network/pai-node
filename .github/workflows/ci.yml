@@ -123,3 +123,32 @@ jobs:
         env:
           PAI_REQUIRE_INTEROP: '1'
         run: swift test
+
+  kotlin:
+    name: Kotlin SDK (JVM tests, Android build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      # The interoperability tests run this SDK against the built node.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+      - name: Tests
+        working-directory: sdk/kotlin
+        env:
+          PAI_REQUIRE_INTEROP: '1'
+        run: ./gradlew :pai-device:test
+      # The tests on Android need a phone or an emulator and are run by hand:
+      # sdk/kotlin/android/test-on-device.mjs. The runner has an Android SDK.
+      - name: Android package
+        working-directory: sdk/kotlin
+        run: ./gradlew :pai-device-android:lintRelease :pai-device-android:assembleRelease :pai-device-android:assembleDebugAndroidTest

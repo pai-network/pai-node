@@ -531,7 +531,7 @@ The items H1 to H17 are kept as they were written, for the record.
 ### H28. Which strings are a relay address
 - **Spec:** `relayUrl` in `identity.schema.json` is a pattern that starts with `https://`. §8.2 gives the requests relative to "the relay".
 - **Problem:** the pattern admits addresses that have to be rewritten before use: international host names, hosts written as numbers in other bases, `..` and empty path segments, percent escapes, a user name. URL libraries rewrite these differently, so two implementations can read the same certificate and talk to different hosts, and a check such as "is this a public host" can pass in one form and connect in another.
-- **This node and every SDK:** accept only `https://`, a host of plain ASCII labels, an optional port, and an optional path of plain segments (one expression, the same in TypeScript, Python, Dart and Swift), at most 256 characters, and refuse everything else. A host whose last label is a decimal or `0x` number is never treated as public.
+- **This node and every SDK:** accept only `https://`, a host of plain ASCII labels, an optional port, and an optional path of plain segments (one expression, the same in TypeScript, Python, Dart, Swift and Kotlin), at most 256 characters, and refuse everything else. A host whose last label is a decimal or `0x` number is never treated as public.
 - **Suggested fix:** put this grammar in the schema, and say that an address is used as written.
 
 ### H29. How deep, and which numbers
