@@ -1,6 +1,6 @@
 # Search by meaning and near-duplicates
 
-**What this is:** the design for finding memories by what they mean, in English and Chinese, and for noticing memories that are about the same thing. It answers [issue 1](https://github.com/pai-network/pai-node/issues/1). It is a proposal with a working prototype, on a branch, off by default. It is not part of a release, and nothing here has been accepted yet.
+**What this is:** the design for finding memories by what they mean, in English and Chinese, and for noticing memories that are about the same thing. It answers [issue 1](https://github.com/pai-network/pai-node/issues/1). **Accepted on 2026-12-30.** There is a working prototype on a branch, off by default. It is not part of a release yet: it goes in after 0.1.0, and section 8 lists what that needs.
 
 **Follows:** PAI Protocol 0.1, `pai-protocol` commit `e92b91a`. A section number written with § refers to `spec/pai-spec-0.1.md`. This document's own sections are called "section 3" and so on. Where this document and the spec disagree, the spec is right.
 
@@ -166,7 +166,7 @@ The process does nothing else while it works out a question. In that worst case 
 
 ## 7. Near-duplicates
 
-§3.4 says a node SHOULD detect near-duplicates among memories without a key, across languages, and MAY ask the owner to merge them. §9.4 repeats it where a proposal is checked. We read that as a duty to notice and to tell the owner, not to decide the proposal by it. This reading belongs in SPEC-QUESTIONS.md when the design is accepted.
+§3.4 says a node SHOULD detect near-duplicates among memories without a key, across languages, and MAY ask the owner to merge them. §9.4 repeats it where a proposal is checked. We read that as a duty to notice and to tell the owner, not to decide the proposal by it. This reading is on record in SPEC-QUESTIONS.md, I12.
 
 **Closeness cannot decide.** Share of pairs at or above a threshold, chosen on set A to find 90% of true duplicates there, measured on set B:
 
@@ -199,7 +199,7 @@ Listing the pairs takes 0.2 s for 1,000 memories and 4 to 20 s for 5,000, depend
 3. A question's vector on a separate thread too, so that a long one does not hold up other calls, and the list of pairs in slices.
 4. The pairs kept apart in the backup.
 5. A test of the encoder that needs no download.
-6. README ("What is not implemented", "How it works"), both guides, SPEC-QUESTIONS.md, the changelog, and the notices for the model and its word list.
+6. README ("What is not implemented", "How it works"), both guides, the changelog, and the notices for the model and its word list.
 7. A run on an Intel or older Apple silicon Mac.
 
 **Can be decided later:** whether setup should suggest turning it on; a stronger model as an option (bekko a25m first); whether a chat assistant should be told how to phrase queries.
