@@ -101,6 +101,8 @@ export interface NodeExt {
   memories: Record<string, { lineage: string; internal?: MemoryInternal }>;
   forget_requests: ForgetRequest[];
   forget_events: { principal: string; at_ms: number }[];
+  /** Pairs of similar memories that the owner looked at and kept, so that a restored node does not show them again. */
+  kept_apart?: [string, string][];
   /**
    * When each device was last heard from. A restore shows it to the owner
    * (spec 10.3, "Checking devices"); the standard fields have no place for it.
@@ -174,6 +176,7 @@ export function buildArchive(store: Store, identity: Identity, createdAt: string
     .filter(([device]) => devices.has(device))
     .map(([device, ms]) => [device, isoOrNone(ms)] as const)
     .filter((entry): entry is readonly [string, string] => entry[1] !== undefined));
+  const keptApart = [...store.keptApart()].map((pair) => pair.split(' ') as [string, string]);
   const ext: NodeExt = {
     state_version: 2,
     memories: Object.fromEntries(stored.map((s) => {
@@ -183,6 +186,7 @@ export function buildArchive(store: Store, identity: Identity, createdAt: string
     })),
     forget_requests: store.listForgetRequests(),
     forget_events: store.listForgetEvents(),
+    ...(keptApart.length > 0 && { kept_apart: keptApart }),
     ...(Object.keys(lastSeen).length > 0 && { device_last_seen: lastSeen }),
     ...(Object.keys(keepUntil).length > 0 && { answered_keep_until: keepUntil }),
     ...(clockSeen !== undefined && { clock_seen: clockSeen }),
@@ -395,6 +399,8 @@ export function restoreArchive(store: Store, archive: BackupArchive): RestoreSum
         summary.memories++;
       }
     }
+    // Only if both came back accepted: a newer backup may have made one of them a tombstone.
+    for (const [a, b] of state?.kept_apart ?? []) store.keepApart(a, b);
     for (const r of state?.forget_requests ?? []) store.putForgetRequest(r);
     for (const e of state?.forget_events ?? []) store.recordForgetEvent(e.principal, e.at_ms);
     for (const { at, ...entry } of archive.audit) {

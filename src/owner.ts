@@ -16,6 +16,7 @@ import {
   type Action, type AuditEntry, type ForgetRequest, type Grant, isExpired, type Memory, type MemoryRecord, type Principal,
   slotName, timestamp, type Tombstone,
 } from './model.ts';
+import type { Pair } from './meaning/meaning.ts';
 import { LIMITS, type PaiNode, type ProposalInput, type ProposeResult } from './node.ts';
 import { PROTOCOL_VERSION } from './protocol.ts';
 import {
@@ -484,17 +485,18 @@ export class Owner {
    * say whether they agree, so the owner reads both: forget one, write one that replaces both, or keep them
    * apart. Nothing here changes a memory, and no client is ever told.
    */
-  similarPairs(): { a: Memory; b: Memory }[] {
-    const now = this.node.now();
-    const live = this.store.listByStatus('accepted').map((r) => r.memory).filter((m) => !isExpired(m, now));
-    return this.node.meaning?.nearPairs(live) ?? [];
+  async similarPairs(): Promise<Pair[]> {
+    return await this.node.meaning?.nearPairs(() => this.live()) ?? [];
   }
 
-  /** The accepted memories a waiting proposal is close to, for the owner who decides on it. */
-  similarTo(proposal: Memory): Memory[] {
+  /** The accepted memories that waiting proposals are close to, by the proposal's id, for the owner who decides on them. */
+  async similarTo(proposals: Memory[]): Promise<Map<string, Memory[]>> {
+    return await this.node.meaning?.nearTo(proposals, () => this.live()) ?? new Map<string, Memory[]>();
+  }
+
+  private live(): Memory[] {
     const now = this.node.now();
-    const live = this.store.listByStatus('accepted').map((r) => r.memory).filter((m) => !isExpired(m, now));
-    return this.node.meaning?.nearTo(proposal, live) ?? [];
+    return this.store.listByStatus('accepted').map((r) => r.memory).filter((m) => !isExpired(m, now));
   }
 
   /** The owner looked at two similar memories and keeps both. They are not shown as a pair again. */

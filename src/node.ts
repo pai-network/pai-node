@@ -10,7 +10,7 @@ import {
   type AgentView, agentView, type AuditEntry, canonical, type ForgetReason, isExpired, type Memory, type MemoryRecord,
   type Principal, type ProposeReason, slotName, type Source, timestamp, tombstoneOf,
 } from './model.ts';
-import type { Meaning } from './meaning/meaning.ts';
+import type { Meaning, Steps } from './meaning/meaning.ts';
 import { NOTICE, taxonomyFile, TOOL_NAMES, type ToolDefinition, toolDefinitions, type ToolName } from './protocol.ts';
 import { MAX_VALUE_DEPTH, type RiskReason, riskReasons, valueDepth } from './risk.ts';
 import type { Store } from './store.ts';
@@ -338,8 +338,25 @@ export class PaiNode {
    * Runs one tool call for a credential. Returns the structured result or
    * throws ToolError (spec 5.2.6). Every call is recorded in the audit log,
    * without memory content (spec 6.7).
+   *
+   * A search by meaning runs the model on this thread. `answerTool` does not.
    */
   callTool(principal: Principal | null, name: string, rawArgs: unknown, opts: CallOptions = {}): Record<string, unknown> | AskOwner {
+    const steps = this.toolSteps(principal, name, rawArgs, opts);
+    let at = steps.next();
+    while (!at.done) at = steps.next(this.meaning?.workHere(at.value));
+    return at.value;
+  }
+
+  /** As callTool, for a server: while the model works on its own thread, this one answers other calls. */
+  async answerTool(principal: Principal | null, name: string, rawArgs: unknown, opts: CallOptions = {}): Promise<Record<string, unknown> | AskOwner> {
+    const steps = this.toolSteps(principal, name, rawArgs, opts);
+    let at = steps.next();
+    while (!at.done) at = steps.next(await this.meaning?.work(at.value));
+    return at.value;
+  }
+
+  private *toolSteps(principal: Principal | null, name: string, rawArgs: unknown, opts: CallOptions): Steps<Record<string, unknown> | AskOwner> {
     if (!(TOOL_NAMES as readonly string[]).includes(name)) throw new UnknownToolError(name);
     const tool = name as ToolName;
     const who = principal?.id ?? 'anonymous';
@@ -365,7 +382,7 @@ export class PaiNode {
           break;
         }
         case 'memory_search': {
-          const r = this.search(access, args as { query: string; categories?: string[]; limit?: number; since?: string });
+          const r = yield* this.search(principal, access, args as { query: string; categories?: string[]; limit?: number; since?: string });
           ids.push(...r.items.map((h) => h.memory.id));
           result = r;
           break;
@@ -655,8 +672,26 @@ export class PaiNode {
     return { notice: NOTICE, summary, items: picked.map((m) => this.view(m)), more: pool.length > picked.length || inSummary < picked.length };
   }
 
-  search(access: Access, args: { query: string; categories?: string[]; limit?: number; since?: string }): { notice: string; items: { score: number; memory: AgentView }[]; more: boolean } {
+  private *search(principal: Principal | null, access: Access, args: { query: string; categories?: string[]; limit?: number; since?: string }): Steps<{ notice: string; items: { score: number; memory: AgentView }[]; more: boolean }> {
     const limit = args.limit ?? 10;
+    // Whatever refuses the call refuses it before the model hears of it.
+    this.searchScope(access, args);
+    // The access rules come first: only what this caller may read is ever scored, by words or by meaning. They are
+    // looked up for each read, because a wait for the model lies before it: meanwhile the owner can have taken a
+    // grant or the key away, and another node can have replaced this one.
+    const read = (): Memory[] => {
+      if (this.stopped()) throw new ToolError({ code: 'internal', message: STOPPED_MESSAGE });
+      const known = principal && this.store.getPrincipal(principal.id);
+      const now = this.accessFor(known && (known.has_key || !principal.has_key) ? known : null);
+      if (!now.listedTools().includes('memory_search')) throw this.notListed('memory_search', principal);
+      return this.readable(now).filter(this.searchScope(now, args));
+    };
+    const hits = (this.meaning && (yield* this.meaning.rank(args.query, read))) ?? matchWords(args.query, read());
+    return { notice: NOTICE, items: hits.slice(0, limit).map((h) => ({ score: h.score, memory: this.view(h.m) })), more: hits.length > limit };
+  }
+
+  /** Which of the readable memories a search covers. Throws if its arguments name nothing the caller may read. */
+  private searchScope(access: Access, args: { categories?: string[]; since?: string }): (m: Memory) => boolean {
     let inScope: (m: Memory) => boolean;
     if (args.categories) {
       // Filters never widen access; filters outside the caller's grants are ignored (spec 5.4).
@@ -672,10 +707,7 @@ export class PaiNode {
     }
     readableTime('since', args.since);
     const sinceMs = args.since !== undefined ? Date.parse(args.since) : undefined;
-    // The access rules come first: only what this caller may read is ever scored, by words or by meaning.
-    const readable = (): Memory[] => this.readable(access).filter((m) => inScope(m) && (sinceMs === undefined || Date.parse(m.updated_at) > sinceMs));
-    const hits = this.meaning?.rank(args.query, readable) ?? matchWords(args.query, readable());
-    return { notice: NOTICE, items: hits.slice(0, limit).map((h) => ({ score: h.score, memory: this.view(h.m) })), more: hits.length > limit };
+    return (m) => inScope(m) && (sinceMs === undefined || Date.parse(m.updated_at) > sinceMs);
   }
 
   get(access: Access, args: { id?: string; slot?: string }): { notice: string; memory: AgentView } | { notice: string; proposal: { id: string; status: 'pending' | 'quarantined'; reasons: ProposeReason[] } } {

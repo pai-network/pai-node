@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { initNode, launchConfig, type OpenNode, openNode, restoreNode, type ServerCommand, stableRuntime } from './app.ts';
+import { initNode, launchConfig, type OpenNode, openNode, restoreNode, type ServerCommand, stableRuntime, turnOffMeaning, turnOnMeaning } from './app.ts';
 import { BackupError } from './backup.ts';
 import { CertificateError } from './certificate.ts';
 import { planRestore, type RestoreChoices, type RestorePlan } from './restore.ts';
@@ -19,7 +19,7 @@ import type { ProposalInput } from './node.ts';
 import { BRIDGE_WARNING, EXPORT_WARNING, GRANT_NOTICE, type GrantInput, MOVED_NOTICE, OwnerError, PRESETS, RECOVERY_NOTICE } from './owner.ts';
 import { protocolSource } from './protocol.ts';
 import type { Meaning } from './meaning/meaning.ts';
-import { installModel, isIntact, MODEL, ModelError, modelDir, removeModel } from './meaning/model.ts';
+import { installModel, isIntact, MODEL, ModelError, modelDir } from './meaning/model.ts';
 import { NODE_VERSION, serve } from './server.ts';
 import { cleanLabel, cleanText, type Invite, Link, LinkError, pairingNotice, quoted, requestedGrants } from './link/link.ts';
 import { LinkWorker } from './link/worker.ts';
@@ -361,7 +361,7 @@ async function workThrough(meaning: Meaning): Promise<number> {
   for (let still = Date.now(); missing > 0 && Date.now() - still < 75_000;) {
     await meaning.fill();
     const now = meaning.status();
-    if (!now.model) break;
+    if (!now.on || !await meaning.works()) break;
     if (now.missing < missing) still = Date.now();
     missing = now.missing;
     if (missing > 0) await new Promise((r) => { setTimeout(r, 500); });
@@ -869,12 +869,13 @@ async function main(): Promise<void> {
       case 'queue list': {
         const q = owner.queue();
         out(`Waiting for you: ${q.pending.length}`);
+        const similar = await owner.similarTo(q.pending.map((r) => r.memory));
         for (const r of q.pending) {
           out(describeMemory(r.memory, [`reasons: ${(r.internal.reasons ?? []).join(', ')}`, r.internal.suggested_category ? `suggested category: ${r.internal.suggested_category}` : undefined, r.memory.derived_from?.length ? `says it is derived from: ${r.memory.derived_from.join(', ')}` : undefined].filter(Boolean) as string[]));
           // Looked up now, not when the proposal arrived: this is what approving it would replace.
           const old = owner.wouldReplace(r);
           if (old) out(`    approving it replaces ${old.id}${old.confirmed ? ' (confirmed by you)' : ''}: "${old.content}" · from ${old.source.name}`);
-          for (const m of owner.similarTo(r.memory)) if (m.id !== old?.id) out(`    about the same thing as ${m.id}: "${m.content}" · from ${m.source.name}`);
+          for (const m of similar.get(r.memory.id) ?? []) if (m.id !== old?.id) out(`    about the same thing as ${m.id}: "${m.content}" · from ${m.source.name}`);
         }
         out(`\nQuarantined: ${q.quarantined.length}`);
         for (const r of q.quarantined) out(describeMemory(r.memory, [`reasons: ${(r.internal.reasons ?? []).join(', ')}`]));
@@ -983,7 +984,7 @@ async function main(): Promise<void> {
         const { missing } = n.node.meaning.status();
         if (missing > 0) out(`Working through ${missing} memories first, about 0.1 s each. If another PAI process is at it, this waits for it…`);
         const left = await workThrough(n.node.meaning);
-        const pairs = owner.similarPairs();
+        const pairs = await owner.similarPairs();
         if (left > 0) out(`${left} memories are not worked through yet, and were not compared.`);
         if (pairs.length === 0) out(left > 0 ? 'Among the others, no two are about the same thing.' : 'No two memories are about the same thing.');
         else out('These are about the same thing. They may say the same, or contradict each other: forget one with "pai-node memory forget <id>", or keep both with "pai-node memory keep-apart <id> <id>".');
@@ -997,15 +998,14 @@ async function main(): Promise<void> {
 
       case 'meaning on': {
         const meaning = n.node.meaning!;
+        let installed = false;
         if (!isIntact(home)) {
           const bytes = MODEL.files.model.bytes + MODEL.files.tokenizer.bytes;
           out(`Model: ${MODEL.name}, ${MODEL.license} license, ${Math.round(bytes / 1e6)} MB, from ${MODEL.source}`);
           await confirm(flags.from ? `Copy it from ${resolve(flags.from)} and turn on search by meaning?` : 'Download it and turn on search by meaning? The site sees your IP address and nothing else about you.');
-          await installModel(home, flags.from ? { from: resolve(flags.from) } : {});
-          meaning.startOver();
+          installed = await installModel(home, flags.from ? { from: resolve(flags.from) } : {});
         }
-        meaning.turnOn();
-        n.node.audit('user', 'owner.meaning.on', [], 'ok');
+        turnOnMeaning(n, installed);
         const { missing } = meaning.status();
         if (missing > 0) out(`On. Working through ${missing} memories, about 0.1 s each…`);
         const left = await workThrough(meaning);
@@ -1016,15 +1016,14 @@ async function main(): Promise<void> {
       }
       case 'meaning off':
         await confirm('Turn off search by meaning, and delete the model and every vector?');
-        n.node.meaning!.turnOff();
-        removeModel(home);
-        n.node.audit('user', 'owner.meaning.off', [], 'ok');
+        turnOffMeaning(n);
         out('Off. Search matches words again.');
         break;
       case 'meaning status': {
         const s = n.node.meaning!.status();
+        const works = s.on && await n.node.meaning!.works();
         if (!s.on) out('Search by meaning is off. Search matches words.');
-        else if (!s.model || !isIntact(home)) out(`Search by meaning is on, but the model in ${modelDir(home)} is missing or damaged. Run "pai-node meaning on" again. Until then search ${s.model ? 'may miss memories' : 'matches words'}.`);
+        else if (!works || !isIntact(home)) out(`Search by meaning is on, but the model in ${modelDir(home)} is missing or damaged. Run "pai-node meaning on" again. Until then search ${works ? 'may miss memories' : 'matches words'}.`);
         else out(`Search by meaning is on, with ${MODEL.name}. ${s.missing === 0 ? 'Every memory is worked through.' : `${s.missing} memories are not worked through yet.`}`);
         break;
       }

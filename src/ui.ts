@@ -16,7 +16,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { homedir, platform } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { initNode, launchConfig, type OpenNode, openNode, readConfig, restoreNode, type ServerCommand } from './app.ts';
+import { initNode, launchConfig, type OpenNode, openNode, readConfig, restoreNode, type ServerCommand, turnOffMeaning, turnOnMeaning } from './app.ts';
 import { BackupError } from './backup.ts';
 import { CertificateError, DEFAULT_RELAY, DEFAULT_RELAY_LIVE } from './certificate.ts';
 import { planRestore, type RestoreChoices, scanForRestore } from './restore.ts';
@@ -29,6 +29,8 @@ import { LinkWorker } from './link/worker.ts';
 import { genericName } from './wire/types.ts';
 import qrcode from 'qrcode-generator';
 import { defaultKeyStore, type KeyStoreKind, NodeLockedError } from './keystore.ts';
+import { isInstalled, MODEL, type ModelSpec } from './meaning/model.ts';
+import { type Installing, installOnThread } from './meaning/threads.ts';
 import type { Action, Memory } from './model.ts';
 import type { ProposalInput } from './node.ts';
 import { GRANT_NOTICE, type GrantInput, MOVED_NOTICE, type Owner, OwnerError, PRESETS, RECOVERY_NOTICE } from './owner.ts';
@@ -73,6 +75,8 @@ export interface UiOptions {
   checkUpdates?: boolean;
   /** For tests: stands in for the network in that check. */
   fetch?: typeof fetch;
+  /** For tests: another model for search by meaning, from an address on this machine. */
+  model?: ModelSpec;
 }
 
 export interface RunningUi {
@@ -216,6 +220,10 @@ export async function startUi(opts: UiOptions): Promise<RunningUi> {
   let opened: OpenNode | undefined;
   // The link worker lives here: this process stays up, and it is where the owner answers pairing requests.
   let worker: LinkWorker | undefined;
+  // The model for search by meaning, while it is on its way, and what went wrong with it the last time.
+  const model = opts.model ?? MODEL;
+  let installing: (Installing & { bytes: number; copying: boolean }) | undefined;
+  let installProblem: string | undefined;
   let allowedHosts = new Set<string>();
   let allowedOrigins = new Set<string>();
 
@@ -253,7 +261,7 @@ export async function startUi(opts: UiOptions): Promise<RunningUi> {
     if (opened) return { state: 'ready', n: opened };
     if (!readConfig(home)) return { state: 'setup' };
     try {
-      opened = openNode(home, unlockEnv);
+      opened = openNode(home, unlockEnv, model);
     } catch (e) {
       if (e instanceof NodeLockedError) return { state: 'locked', message: e.message };
       throw e;
@@ -342,6 +350,43 @@ export async function startUi(opts: UiOptions): Promise<RunningUi> {
     return { client_key: clientKey, launch: launchConfig(n.home, clientKey, opts.serverCommand) };
   }
 
+  /** Search by meaning, as the page shows it. */
+  async function meaningState(): Promise<Record<string, unknown>> {
+    const { home: at, node } = ready();
+    const s = node.meaning!.status();
+    return {
+      ...s,
+      // On, but the model is missing or cannot be used: after a restore, for example. Search matches words meanwhile.
+      ready: s.on && isInstalled(at, model) && await node.meaning!.works(),
+      installing: installing ? { bytes: installing.bytes, copying: installing.copying } : null,
+      problem: installProblem ?? null,
+      model: { name: model.name, license: model.license, source: model.source, bytes: model.files.model.bytes + model.files.tokenizer.bytes },
+    };
+  }
+
+  /** Gets the model and turns search by meaning on when it is there. The page follows by asking for the state. */
+  function startInstall(n: OpenNode, from: string | undefined): void {
+    installProblem = undefined;
+    const at = installOnThread(n.home, model, from, (bytes) => { if (installing) installing.bytes = bytes; });
+    installing = { ...at, bytes: 0, copying: from !== undefined };
+    void at.ended.then((end) => {
+      installing = undefined;
+      if (opened !== n) return; // The interface was closed.
+      if ('problem' in end) {
+        installProblem = end.problem;
+        return;
+      }
+      turnOnMeaning(n, end.installed);
+      n.node.meaning!.keepUp();
+    }).catch(() => { installProblem = 'The node hit an unexpected error.'; });
+  }
+
+  /** Stops an install that is on its way. It leaves nothing behind, and nothing to tell the owner, who asked for it. */
+  async function stopInstall(): Promise<void> {
+    await installing?.stop();
+    installProblem = undefined;
+  }
+
   const routes: Record<string, (body: Body, query: URLSearchParams) => unknown> = {
     'GET /api/devices': () => {
       const link = linkOf();
@@ -421,7 +466,7 @@ export async function startUi(opts: UiOptions): Promise<RunningUi> {
     'POST /api/setup': (body) => {
       if (current().state !== 'setup') throw new ApiError(409, 'exists', 'This node is already set up.');
       const kind = keyStore(body);
-      const n = initNode(home, kind, withPassphrase(body, kind), { relay: optStr(body, 'relay', 256) });
+      const n = initNode(home, kind, withPassphrase(body, kind), { relay: optStr(body, 'relay', 256), model });
       n.node.audit('user', 'owner.init', [], 'ok', { key_store: kind });
       opened = n;
       startWorker(n);
@@ -453,7 +498,7 @@ export async function startUi(opts: UiOptions): Promise<RunningUi> {
       const path = userPath(str(body, 'path'));
       if (!existsSync(path)) throw bad(`No such file or folder: ${path}`);
       const kind = keyStore(body);
-      const r = restoreNode(home, kind, path, str(body, 'recovery_key', 128), { ...restoreChoices(body), approved: str(body, 'token', 128), acceptUnreadable: body.accept_unreadable === true }, withPassphrase(body, kind));
+      const r = restoreNode(home, kind, path, str(body, 'recovery_key', 128), { ...restoreChoices(body), approved: str(body, 'token', 128), acceptUnreadable: body.accept_unreadable === true, model }, withPassphrase(body, kind));
       opened = r;
       startWorker(r);
       return { created_at: r.header.created_at, summary: r.summary, agents: r.owner.listAgents().map((a) => a.name), link: r.link, pair_again: r.plan.devices.pair_again };
@@ -591,6 +636,34 @@ export async function startUi(opts: UiOptions): Promise<RunningUi> {
       const done = n.owner.forget(str(body, 'id'));
       // How many devices hold a copy and are being told to delete it. The Devices page shows which have confirmed.
       return { ...done, devices: new Link(n.owner).deletionProgress(done.forgotten).told };
+    },
+
+    'GET /api/meaning': () => meaningState(),
+    'POST /api/meaning/on': (body) => {
+      const n = ready();
+      const from = optStr(body, 'from');
+      if (!installing) startInstall(n, from === undefined ? undefined : userPath(from));
+      return meaningState();
+    },
+    'POST /api/meaning/off': async () => {
+      await stopInstall();
+      const n = ready();
+      if (n.node.meaning!.enabled() || isInstalled(n.home, model)) turnOffMeaning(n);
+      return meaningState();
+    },
+    // Pairs that are about the same thing. The page asks once, when the owner opens the list.
+    'GET /api/similar': async () => {
+      const { node, owner } = ready();
+      const pairs = await owner.similarPairs();
+      return { ...node.meaning!.status(), pairs };
+    },
+    'POST /api/similar/keep': (body) => { ready().owner.keepApart(str(body, 'a'), str(body, 'b')); return {}; },
+    // What a few waiting proposals are close to. Apart from the queue itself, which must not wait for the model.
+    'GET /api/queue/similar': async (_body, query) => {
+      const { owner } = ready();
+      const ids = new Set((query.get('ids') ?? '').split(',').slice(0, 10));
+      const waiting = owner.queue().pending.map((r) => r.memory).filter((m) => ids.has(m.id));
+      return { similar: Object.fromEntries(await owner.similarTo(waiting)) };
     },
 
     'GET /api/agents': () => {
@@ -767,7 +840,8 @@ export async function startUi(opts: UiOptions): Promise<RunningUi> {
       clearInterval(updateTimer);
       const stopped = worker ? worker.stop() : Promise.resolve();
       worker = undefined;
-      void stopped.then(() => server.close(() => {
+      void Promise.all([stopped, stopInstall()]).then(() => server.close(() => {
+        opened?.node.meaning?.close();
         try { opened?.store.close(); } catch { /* already closed */ }
         opened = undefined;
         done();

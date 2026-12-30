@@ -1,5 +1,5 @@
 // Search by meaning and near-duplicates: what is stored, what forgetting removes, and what a caller can learn.
-// The tests use a stand-in for the model, so they need no download. The model itself is checked by bench/check-encoder.ts.
+// The tests use a stand-in for the model. The model's own arithmetic is checked in encoder.test.ts, the threads in meaning-threads.test.ts.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
@@ -12,8 +12,9 @@ import { buildArchive, restoreArchive } from '../src/backup.ts';
 import { deriveKeys, randomBytes } from '../src/crypto.ts';
 import { type Embedder, normalize, pack } from '../src/meaning/embedder.ts';
 import { Meaning } from '../src/meaning/meaning.ts';
-import { installModel, isInstalled, isIntact, ModelError, type ModelSpec, modelDir, removeModel, sha256File } from '../src/meaning/model.ts';
+import { installModel, isInstalled, isIntact, MODEL, ModelError, type ModelSpec, modelDir, removeModel, sha256File } from '../src/meaning/model.ts';
 import { buildVocab, Vocab } from '../src/meaning/vocab.ts';
+import type { Order } from '../src/meaning/worker.ts';
 import { Store } from '../src/store.ts';
 import { DAY, iso, makeNode, rw, T0, type TestNode } from './helpers.ts';
 
@@ -173,13 +174,13 @@ describe('search by meaning', () => {
       t.model[how] = true;
       assert.deepEqual(found(t.call(a, 'memory_search', { query: 'espresso' })), [id], how);
       assert.equal(await t.node.meaning!.fill(), 0, how);
-      assert.deepEqual(t.node.meaning!.status(), { on: true, model: false, missing: 1 }, how);
+      assert.deepEqual([t.node.meaning!.status(), await t.node.meaning!.works()], [{ on: true, accepted: 3, missing: 1 }, false], how);
       t.model[how] = false;
     }
     assert.equal(await t.node.meaning!.fill(), 1, 'nothing useless was stored');
     const none = new Meaning(t.store, 'stand-in', () => undefined);
-    assert.equal(none.rank('espresso', () => t.owner.listMemories()), undefined);
-    assert.equal(none.status().model, false);
+    assert.equal(none.workHere(['espresso']), undefined);
+    assert.equal(await none.works(), false);
   });
 
   it('only one process at a time works out vectors', async () => {
@@ -212,7 +213,7 @@ describe('search by meaning', () => {
     const model = new StandIn();
     const t = makeNode();
     const started: (() => void)[] = [];
-    const meaning = new Meaning(t.store, model.id, () => model, (done) => { started.push(done); });
+    const meaning = new Meaning(t.store, model.id, () => model, { fill: (done) => { started.push(done); }, work: async () => undefined, close: () => undefined });
     add(t, 'The user has a dog.');
     meaning.keepUp();
     assert.equal(started.length, 0, 'off');
@@ -227,7 +228,7 @@ describe('search by meaning', () => {
     assert.equal(started.length, 2, 'whether or not anything is missing: a caller must not feel the difference');
     assert.deepEqual(model.texts, []);
     let tries = 0;
-    const noThreads = new Meaning(t.store, model.id, () => model, () => { tries++; throw new Error('no more threads'); });
+    const noThreads = new Meaning(t.store, model.id, () => model, { fill: () => { tries++; throw new Error('no more threads'); }, work: async () => undefined, close: () => undefined });
     noThreads.keepUp();
     noThreads.keepUp();
     assert.equal(tries, 2, 'a thread that could not be started is tried again');
@@ -237,7 +238,7 @@ describe('search by meaning', () => {
     const [db, keys] = [newPath(), deriveKeys(randomBytes(32))];
     const t = await on({ path: db, keys });
     add(t, 'The user has a dog.');
-    const thread = new Worker(new URL('../src/meaning/worker.ts', import.meta.url), { workerData: { home: join(dir, 'no-model'), db, keys } });
+    const thread = new Worker(new URL('../src/meaning/worker.ts', import.meta.url), { workerData: { task: 'fill', home: join(dir, 'no-model'), spec: MODEL, db, keys } satisfies Order });
     assert.deepEqual(await once(thread, 'exit'), [0]);
     assert.deepEqual([vectorIds(t), t.store.getSecret('meaning_lease')], [[], undefined]);
     t.store.close();
@@ -475,12 +476,58 @@ describe('backups and vectors', () => {
 });
 
 describe('near-duplicates', () => {
+  it('a pair the owner kept comes back with a backup, unless one of the two was forgotten since', async () => {
+    const t = await on();
+    t.owner.setupRecovery({ env: {} });
+    const [a, b, c] = ['The user drinks espresso.', '用户喝咖啡。', 'The user drinks flat whites.'].map((s) => add(t, s));
+    const without = JSON.stringify(buildArchive(t.store, t.owner.identity()!, iso(t.now())));
+    assert.ok(!without.includes('kept_apart'));
+    t.owner.keepApart(b, a);
+    t.owner.keepApart(b, c);
+    const archive = buildArchive(t.store, t.owner.identity()!, iso(t.now()));
+    // What a restore does when a newer backup says that one of them was forgotten (spec 10.3).
+    const merged = { ...archive, memories: archive.memories.map((m) => (m.id === c ? { id: c, category: m.category, status: 'forgotten' as const, version: m.version + 1, created_at: m.created_at, updated_at: iso(t.now()) } : m)) };
+    for (const [from, pairs] of [[archive, 2], [merged, 1]] as const) {
+      const r = { ...makeNode({ embedder: new StandIn() }) };
+      restoreArchive(r.store, from as typeof archive);
+      assert.equal(r.store.keptApart().size, pairs);
+      await r.node.meaning!.fill();
+      const shown = (await r.owner.similarPairs()).map((p) => [p.a.id, p.b.id].sort());
+      assert.deepEqual(shown, pairs === 2 ? [[a, c].sort()] : []);
+    }
+  });
+
+  it('a long list is cut to the closest pairs, and whoever asks meanwhile gets the same list', async () => {
+    const t = await on();
+    for (let i = 0; i < 50; i++) add(t, `The user drinks coffee number ${i}.`);
+    await t.node.meaning!.fill();
+    const [one, two] = [t.owner.similarPairs(), t.owner.similarPairs()];
+    assert.equal((await one).length, 1000, 'of 1225');
+    assert.equal(await one, await two);
+    assert.notEqual(await t.owner.similarPairs(), await one);
+  });
+
+  it('what changed while the pairs were compared is not shown as it was', async () => {
+    const t = await on();
+    const ids = ['espresso', 'coffee', 'flat whites', 'black coffee'].map((c) => add(t, `The user drinks ${c}.`));
+    await t.node.meaning!.fill();
+    let reads = 0;
+    const pairs = await t.node.meaning!.nearPairs(() => {
+      if (reads++ === 1) { t.owner.forget(ids[0]); t.owner.keepApart(ids[1], ids[2]); }
+      return t.owner.listMemories();
+    });
+    assert.equal(reads, 2);
+    assert.deepEqual(pairs.map((p) => [p.a.id, p.b.id].sort().join()).sort(), [[ids[1], ids[3]], [ids[2], ids[3]]].map((p) => p.sort().join()).sort());
+  });
+
+  const near = async (t: TestNode, id: string): Promise<string[]> => ((await t.owner.similarTo([t.owner.getMemory(id).memory])).get(id) ?? []).map((m) => m.id);
+
   it('are shown to the owner only, closest first, and nothing is decided by them', async () => {
     const t = await on();
     const [en, zh] = [add(t, 'The user drinks espresso.'), add(t, '用户喝咖啡。')];
     add(t, 'The user has a dog.');
     await t.node.meaning!.fill();
-    const pairs = t.owner.similarPairs();
+    const pairs = await t.owner.similarPairs();
     assert.deepEqual(pairs.map((p) => [p.a.id, p.b.id].sort()), [[en, zh].sort()]);
     assert.equal(t.owner.listMemories({ status: ['accepted'] }).length, 3);
   });
@@ -490,7 +537,7 @@ describe('near-duplicates', () => {
     add(t, 'The user drinks espresso.', 'preference.food', { key: 'morning_coffee' });
     add(t, 'The user drinks flat whites.', 'preference.food', { key: 'evening_coffee' });
     await t.node.meaning!.fill();
-    assert.deepEqual(t.owner.similarPairs(), []);
+    assert.deepEqual(await t.owner.similarPairs(), []);
   });
 
   it('a pair the owner keeps is not shown again, and the note goes when either memory does', async () => {
@@ -498,7 +545,7 @@ describe('near-duplicates', () => {
     const [x, y] = [add(t, 'The user drinks espresso.'), add(t, '用户喝咖啡。')];
     await t.node.meaning!.fill();
     t.owner.keepApart(y, x);
-    assert.deepEqual(t.owner.similarPairs(), []);
+    assert.deepEqual(await t.owner.similarPairs(), []);
     assert.equal(t.store.keptApart().size, 1);
     t.owner.forget(x);
     assert.equal(t.store.keptApart().size, 0);
@@ -511,12 +558,12 @@ describe('near-duplicates', () => {
     const id = add(t, 'The user drinks espresso.');
     await t.node.meaning!.fill();
     const p = t.call(a, 'memory_propose', { category: 'preference.food', content: '用户喝咖啡。' });
-    assert.deepEqual(t.owner.similarTo(t.owner.getMemory(p.id).memory).map((m) => m.id), [id]);
+    assert.deepEqual(await near(t, p.id), [id]);
     assert.deepEqual(vectorIds(t), [id]);
     const slot = add(t, 'The user drinks flat whites.', 'preference.food', { key: 'morning_coffee' });
     await t.node.meaning!.fill();
     const q = t.call(a, 'memory_propose', { category: 'preference.food', key: 'evening_coffee', content: 'The user drinks decaf coffee.' });
-    assert.deepEqual(t.owner.similarTo(t.owner.getMemory(q.id).memory).map((m) => m.id), [id], `not ${slot}: two slots are two things`);
+    assert.deepEqual(await near(t, q.id), [id], `not ${slot}: two slots are two things`);
   });
 });
 

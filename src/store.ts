@@ -747,8 +747,10 @@ export class Store {
     return rows.flatMap((r) => { const s = this.fromRow(r); return s.kind === 'memory' ? [{ memory: s.memory, seen: r.sealed }] : []; });
   }
 
-  countWithoutVector(model: string): number {
-    return (this.db.prepare(`SELECT COUNT(*) AS n FROM memories WHERE ${NO_VECTOR}`).get(model) as { n: number }).n;
+  /** How many memories are accepted, and how many of them have no vector of this model yet. */
+  countVectors(model: string): { accepted: number; missing: number } {
+    const accepted = (this.db.prepare("SELECT COUNT(*) AS n FROM memories WHERE status = 'accepted'").get() as { n: number }).n;
+    return { accepted, missing: (this.db.prepare(`SELECT COUNT(*) AS n FROM memories WHERE ${NO_VECTOR}`).get(model) as { n: number }).n };
   }
 
   /**
@@ -781,7 +783,7 @@ export class Store {
         broken.push(row.memory_id);
       }
     }
-    for (const id of broken) this.db.prepare('DELETE FROM vectors WHERE memory_id = ? AND model = ?').run(id, model);
+    for (const id of broken) try { this.db.prepare('DELETE FROM vectors WHERE memory_id = ? AND model = ?').run(id, model); } catch { /* the store is busy: the next search drops it */ }
     return out;
   }
 

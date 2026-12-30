@@ -7,8 +7,7 @@
 import { createHash } from 'node:crypto';
 import { chmodSync, closeSync, copyFileSync, fsyncSync, mkdirSync, mkdtempSync, openSync, readdirSync, readSync, renameSync, rmSync, statSync, writeSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import type { Embedder } from './embedder.ts';
-import { MODEL_FILE, openEncoder, VOCAB_FILE } from './encoder.ts';
+import { type Encoder, MODEL_FILE, openEncoder, VOCAB_FILE } from './encoder.ts';
 import { buildVocab } from './vocab.ts';
 
 export interface ModelFile {
@@ -97,10 +96,10 @@ function lastWrite(dir: string): number {
   return Math.max(...[dir, ...readdirSync(dir).map((n) => join(dir, n))].map((p) => statSync(p).mtimeMs));
 }
 
-async function download(file: ModelFile, target: string, get: typeof fetch, onProgress?: (bytes: number) => void): Promise<void> {
+async function download(file: ModelFile, target: string, get: typeof fetch, onProgress?: (bytes: number) => void, signal?: AbortSignal): Promise<void> {
   // The request says nothing about the user, the node or its version.
-  const res = await get(file.url, { headers: { 'user-agent': 'pai-node' } })
-    .catch(() => { throw new ModelError('The model could not be downloaded. Check the connection and try again: nothing was changed.'); });
+  const res = await get(file.url, { headers: { 'user-agent': 'pai-node' }, ...(signal && { signal }) })
+    .catch(() => { signal?.throwIfAborted(); throw new ModelError('The model could not be downloaded. Check the connection and try again: nothing was changed.'); });
   if (!res.ok || !res.body) throw new ModelError(`${file.name} could not be downloaded (HTTP ${res.status}).`);
   const fd = openSync(target, 'w', 0o600);
   let bytes = 0;
@@ -121,11 +120,12 @@ async function download(file: ModelFile, target: string, get: typeof fetch, onPr
  * holds the two files (`from`), checks both hashes, and makes the vocabulary
  * file. Everything happens in a folder that belongs to this call alone and is
  * renamed at the end, so a model is either there completely or not at all. A
- * model that is there but damaged is replaced.
+ * model that is there but damaged is replaced. `signal` stops a download; what
+ * it brought so far is removed. Returns false if the model was already there.
  */
-export async function installModel(home: string, opts: { from?: string; spec?: ModelSpec; fetch?: typeof fetch; onProgress?: (bytes: number) => void } = {}): Promise<void> {
+export async function installModel(home: string, opts: { from?: string; spec?: ModelSpec; fetch?: typeof fetch; onProgress?: (bytes: number) => void; signal?: AbortSignal } = {}): Promise<boolean> {
   const spec = opts.spec ?? MODEL;
-  if (isIntact(home, spec)) return;
+  if (isIntact(home, spec)) return false;
   const dir = modelDir(home, spec);
   mkdirSync(dirname(dir), { recursive: true, mode: 0o700 });
   // What a stopped install left behind. A younger folder may belong to one that is still at work.
@@ -134,17 +134,20 @@ export async function installModel(home: string, opts: { from?: string; spec?: M
   try {
     for (const file of [spec.files.tokenizer, spec.files.model]) {
       if (opts.from !== undefined) copyFileSync(join(opts.from, file.name), join(staging, file.name));
-      else await download(file, join(staging, file.name), opts.fetch ?? fetch, opts.onProgress);
+      else await download(file, join(staging, file.name), opts.fetch ?? fetch, opts.onProgress, opts.signal);
+      opts.signal?.throwIfAborted();
       check(staging, file);
     }
     buildVocab(join(staging, spec.files.tokenizer.name), join(staging, VOCAB_FILE));
     check(staging, spec.files.vocab);
     rmSync(join(staging, spec.files.tokenizer.name));
-    if (isIntact(home, spec)) return; // Another install was faster.
+    if (isIntact(home, spec)) return false; // Another install was faster.
     rmSync(dir, { recursive: true, force: true });
     renameSync(staging, dir);
+    return true;
   } catch (err) {
-    if (isIntact(home, spec)) return;
+    if (opts.signal?.aborted) throw new ModelError('Stopped. Nothing was installed.');
+    if (isIntact(home, spec)) return false;
     if (err instanceof ModelError) throw err;
     throw new ModelError(`The model could not be installed (${(err as NodeJS.ErrnoException).code ?? 'unexpected error'}). Nothing was changed.`);
   } finally {
@@ -158,7 +161,7 @@ export function removeModel(home: string, spec: ModelSpec = MODEL): void {
 }
 
 /** Opens the installed model, or returns undefined if it is not there or cannot be read. */
-export function openModel(home: string, spec: ModelSpec = MODEL): Embedder | undefined {
+export function openModel(home: string, spec: ModelSpec = MODEL): Encoder | undefined {
   if (!isInstalled(home, spec)) return undefined;
   try {
     return openEncoder(modelDir(home, spec), spec.id);

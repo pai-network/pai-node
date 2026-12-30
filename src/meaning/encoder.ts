@@ -218,6 +218,10 @@ export class Encoder implements Embedder {
     }
   }
 
+  get file(): string {
+    return this.table.file;
+  }
+
   current(): boolean {
     return this.table.current();
   }
