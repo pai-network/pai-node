@@ -39,6 +39,8 @@ export interface DerivedKeys {
   index: Uint8Array;
   /** Authenticates the request state of an in-conversation confirmation (spec 5.2.5). */
   state: Uint8Array;
+  /** Seals the vectors of search by meaning. */
+  meaning: Uint8Array;
 }
 
 export function deriveKeys(master: Uint8Array): DerivedKeys {
@@ -47,6 +49,7 @@ export function deriveKeys(master: Uint8Array): DerivedKeys {
     record: sodium.crypto_kdf_derive_from_key(KEY_BYTES, 1, 'PAINODE_', master),
     index: sodium.crypto_kdf_derive_from_key(KEY_BYTES, 2, 'PAINODE_', master),
     state: sodium.crypto_kdf_derive_from_key(KEY_BYTES, 3, 'PAINODE_', master),
+    meaning: sodium.crypto_kdf_derive_from_key(KEY_BYTES, 4, 'PAINODE_', master),
   };
 }
 
@@ -69,6 +72,20 @@ export function open<T>(key: Uint8Array, aad: string, blob: Uint8Array): T {
   const ct = blob.subarray(NONCE_BYTES);
   const pt = sodium.crypto_aead_xchacha20poly1305_ietf_decrypt(null, ct, enc.encode(aad), nonce, key);
   return JSON.parse(dec.decode(pt)) as T;
+}
+
+/** Seals bytes as they are, for records that are not JSON. Same cipher and layout as `seal`. */
+export function sealBytes(key: Uint8Array, aad: string, value: Uint8Array): Uint8Array {
+  const nonce = randomBytes(NONCE_BYTES);
+  const ct = sodium.crypto_aead_xchacha20poly1305_ietf_encrypt(value, enc.encode(aad), null, nonce, key);
+  const out = new Uint8Array(nonce.length + ct.length);
+  out.set(nonce, 0);
+  out.set(ct, nonce.length);
+  return out;
+}
+
+export function openBytes(key: Uint8Array, aad: string, blob: Uint8Array): Uint8Array {
+  return sodium.crypto_aead_xchacha20poly1305_ietf_decrypt(null, blob.subarray(NONCE_BYTES), enc.encode(aad), blob.subarray(0, NONCE_BYTES), key);
 }
 
 /** Argon2id parameters for passphrase-derived keys (spec 10.1 example values). */

@@ -7,6 +7,9 @@ import { deriveKeys, sodium } from './crypto.ts';
 import { createKey, dbPath, keychainDelete, keychainHas, type KeyStoreKind, loadKey, readConfig } from './keystore.ts';
 import { timestamp } from './model.ts';
 import { type LinkRestore, restoreLink } from './link/restore.ts';
+import { Meaning } from './meaning/meaning.ts';
+import { MODEL, type ModelSpec, openModel, removeModel } from './meaning/model.ts';
+import { threadsFor } from './meaning/threads.ts';
 import { PaiNode } from './node.ts';
 import { Owner } from './owner.ts';
 import { prepareRestore, type RestoreChoices, type RestorePlan } from './restore.ts';
@@ -17,14 +20,30 @@ export interface OpenNode {
   store: Store;
   node: PaiNode;
   owner: Owner;
+  /** The model that search by meaning uses, once the owner turns it on. */
+  model: ModelSpec;
 }
 
-function open(home: string, master: Uint8Array): OpenNode {
+function open(home: string, master: Uint8Array, model: ModelSpec): OpenNode {
   const keys = deriveKeys(master);
   sodium.memzero(master);
   const store = new Store(dbPath(home), keys);
-  const node = new PaiNode(store);
-  return { home, store, node, owner: new Owner(node) };
+  const node = new PaiNode(store, { meaning: new Meaning(store, model.id, () => openModel(home, model), threadsFor(home, dbPath(home), keys, model)) });
+  return { home, store, node, owner: new Owner(node), model };
+}
+
+/** Turns search by meaning on, once the model is installed. `replaced`: it was missing or damaged until now. */
+export function turnOnMeaning(n: OpenNode, replaced: boolean): void {
+  if (replaced) n.node.meaning!.startOver();
+  n.node.meaning!.turnOn();
+  n.node.audit('user', 'owner.meaning.on', [], 'ok');
+}
+
+/** Turns it off, and deletes every vector and the model. */
+export function turnOffMeaning(n: OpenNode): void {
+  n.node.meaning!.turnOff();
+  removeModel(n.home, n.model);
+  n.node.audit('user', 'owner.meaning.off', [], 'ok');
 }
 
 /**
@@ -35,11 +54,11 @@ function open(home: string, master: Uint8Array): OpenNode {
  * `relay` is the relay the first certificate names; without it the node
  * takes PAI_DEFAULT_RELAY from `env`, or the default relay.
  */
-export function initNode(home: string, keyStore: KeyStoreKind, env: NodeJS.ProcessEnv = process.env, opts: { relay?: string } = {}): OpenNode & { recoveryKey: string } {
+export function initNode(home: string, keyStore: KeyStoreKind, env: NodeJS.ProcessEnv = process.env, opts: { relay?: string; model?: ModelSpec } = {}): OpenNode & { recoveryKey: string } {
   // Checked before anything is created: a relay address that is refused must not leave a home with no identity behind.
   const relay = setupRelay(opts.relay, env);
   const master = createKey(home, keyStore, timestamp(Date.now()), env);
-  const opened = open(home, master);
+  const opened = open(home, master, opts.model ?? MODEL);
   const { recoveryKey } = opened.owner.setupRecovery({ relay, env });
   return { ...opened, recoveryKey };
 }
@@ -59,6 +78,8 @@ export interface RestoreOptions extends RestoreChoices {
   acceptUnreadable?: boolean;
   /** A backup folder for the new node, which then writes its first backup there at once. */
   backupDir?: string;
+  /** The model for search by meaning, if not the usual one. */
+  model?: ModelSpec;
 }
 
 export interface Restored extends OpenNode {
@@ -102,7 +123,7 @@ export function restoreNode(home: string, keyStore: KeyStoreKind, source: string
     const hadKeychainEntry = keyStore === 'keychain' && keychainHas(home);
     let opened: OpenNode | undefined;
     try {
-      opened = open(home, createKey(home, keyStore, timestamp(Date.now()), env));
+      opened = open(home, createKey(home, keyStore, timestamp(Date.now()), env), options.model ?? MODEL);
       const { store, owner, node } = opened;
       const restored = store.tx(() => {
         const summary = restoreArchive(store, archive);
@@ -140,8 +161,8 @@ export function restoreNode(home: string, keyStore: KeyStoreKind, source: string
  * folder is checked for a backup under a newer certificate, which means this
  * node has been replaced and must stop.
  */
-export function openNode(home: string, env: NodeJS.ProcessEnv = process.env): OpenNode {
-  const opened = open(home, loadKey(home, env));
+export function openNode(home: string, env: NodeJS.ProcessEnv = process.env, model: ModelSpec = MODEL): OpenNode {
+  const opened = open(home, loadKey(home, env), model);
   try {
     opened.owner.migrateStoredIdentity(env);
     opened.owner.checkReplaced();

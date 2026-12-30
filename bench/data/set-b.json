@@ -1,0 +1,2855 @@
+{
+ "name": "B",
+ "memories": [
+  {
+   "id": "b001",
+   "lang": "en",
+   "category": "work.role",
+   "content": "The user restores and tunes pipe organs as a self-employed craftsperson."
+  },
+  {
+   "id": "b002",
+   "lang": "en",
+   "category": "work.project",
+   "content": "The user is rebuilding the bellows of a 1887 chapel organ in Oamaru."
+  },
+  {
+   "id": "b003",
+   "lang": "en",
+   "category": "work.schedule",
+   "content": "The user tunes church instruments mostly on Mondays, when the buildings are empty."
+  },
+  {
+   "id": "b004",
+   "lang": "en",
+   "category": "work.client",
+   "content": "The user's largest client is a cathedral trust that pays invoices about two months late."
+  },
+  {
+   "id": "b005",
+   "lang": "en",
+   "category": "work.tool",
+   "content": "The user's favourite voicing knife was made from an old hacksaw blade."
+  },
+  {
+   "id": "b006",
+   "lang": "en",
+   "category": "work.safety",
+   "content": "The user refuses to climb inside an organ loft without a second person in the building."
+  },
+  {
+   "id": "b007",
+   "lang": "en",
+   "category": "work.material",
+   "content": "The user orders sheepskin leather for pallets from a tannery in Leeds."
+  },
+  {
+   "id": "b008",
+   "lang": "en",
+   "category": "work.apprentice",
+   "content": "The user is training an apprentice named Rosalind two afternoons a week."
+  },
+  {
+   "id": "b009",
+   "lang": "en",
+   "category": "pet.dog",
+   "content": "The user has a three-legged greyhound called Biscuit."
+  },
+  {
+   "id": "b010",
+   "lang": "en",
+   "category": "pet.dog",
+   "content": "Biscuit is terrified of the sound of the kettle whistling."
+  },
+  {
+   "id": "b011",
+   "lang": "en",
+   "category": "pet.dog",
+   "content": "Biscuit takes a joint supplement mixed into breakfast."
+  },
+  {
+   "id": "b012",
+   "lang": "en",
+   "category": "pet.dog",
+   "content": "The user's dog sleeps in an old cello case lid in the hallway."
+  },
+  {
+   "id": "b013",
+   "lang": "en",
+   "category": "pet.vet",
+   "content": "Biscuit's vet is Dr. Amberly at the Mornington clinic."
+  },
+  {
+   "id": "b014",
+   "lang": "en",
+   "category": "health.allergy",
+   "content": "The user is allergic to penicillin."
+  },
+  {
+   "id": "b015",
+   "lang": "en",
+   "category": "health.condition",
+   "content": "The user has mild tinnitus in the left ear and wears musician's earplugs at work."
+  },
+  {
+   "id": "b016",
+   "lang": "en",
+   "category": "health.sleep",
+   "content": "The user usually falls asleep around 10 pm and wakes before six without an alarm."
+  },
+  {
+   "id": "b017",
+   "lang": "en",
+   "category": "health.injury",
+   "content": "The user tore a rotator cuff in 2023 and avoids lifting heavy things overhead."
+  },
+  {
+   "id": "b018",
+   "lang": "en",
+   "category": "health.vision",
+   "content": "The user needs reading glasses with a +1.75 prescription for close work."
+  },
+  {
+   "id": "b019",
+   "lang": "en",
+   "category": "food.dislike",
+   "content": "The user cannot stand the taste of liquorice."
+  },
+  {
+   "id": "b020",
+   "lang": "en",
+   "category": "food.drink",
+   "content": "The user gave up coffee and now drinks roasted barley tea."
+  },
+  {
+   "id": "b021",
+   "lang": "en",
+   "category": "food.preference",
+   "content": "The user eats no red meat but still eats fish."
+  },
+  {
+   "id": "b022",
+   "lang": "en",
+   "category": "food.habit",
+   "content": "On Fridays the household orders takeaway from a Nepalese place on George Street."
+  },
+  {
+   "id": "b023",
+   "lang": "en",
+   "category": "hobby.swim",
+   "content": "The user swims in the sea at St Clair all year without a wetsuit."
+  },
+  {
+   "id": "b024",
+   "lang": "en",
+   "category": "hobby.swim",
+   "content": "The user's personal limit in winter water is twelve minutes."
+  },
+  {
+   "id": "b025",
+   "lang": "en",
+   "category": "hobby.swim",
+   "content": "The user swims with a group that calls itself the Blue Toes on Sunday mornings."
+  },
+  {
+   "id": "b026",
+   "lang": "en",
+   "category": "hobby.swim",
+   "content": "The user wants to complete a 5 km open-water crossing before turning forty-five."
+  },
+  {
+   "id": "b027",
+   "lang": "en",
+   "category": "hobby.radio",
+   "content": "The user holds an amateur radio licence and goes by the call sign ZL4QVX."
+  },
+  {
+   "id": "b028",
+   "lang": "en",
+   "category": "hobby.radio",
+   "content": "The user's transceiver is a secondhand Yaesu FT-818."
+  },
+  {
+   "id": "b029",
+   "lang": "en",
+   "category": "hobby.radio",
+   "content": "The user likes to make Morse code contacts from hilltops."
+  },
+  {
+   "id": "b030",
+   "lang": "en",
+   "category": "hobby.radio",
+   "content": "The user's home antenna wire runs from the chimney to the plum tree."
+  },
+  {
+   "id": "b031",
+   "lang": "en",
+   "category": "vehicle.van",
+   "content": "The user drives a 2009 Toyota Hiace van nicknamed the Wardrobe."
+  },
+  {
+   "id": "b032",
+   "lang": "en",
+   "category": "vehicle.van",
+   "content": "The van's warrant of fitness expires every August."
+  },
+  {
+   "id": "b033",
+   "lang": "en",
+   "category": "vehicle.van",
+   "content": "The sliding door on the van only opens from the inside."
+  },
+  {
+   "id": "b034",
+   "lang": "en",
+   "category": "vehicle.bike",
+   "content": "The user commutes short distances on a cargo e-bike."
+  },
+  {
+   "id": "b035",
+   "lang": "en",
+   "category": "family.daughter",
+   "content": "The user's daughter Mina is eight years old."
+  },
+  {
+   "id": "b036",
+   "lang": "en",
+   "category": "family.daughter",
+   "content": "Mina learns the French horn and practises before school."
+  },
+  {
+   "id": "b037",
+   "lang": "en",
+   "category": "family.daughter",
+   "content": "Mina is afraid of the dark stairwell and likes the landing light left on."
+  },
+  {
+   "id": "b038",
+   "lang": "en",
+   "category": "family.school",
+   "content": "School pick-up is at 3:05 and the user does it on Tuesdays and Thursdays."
+  },
+  {
+   "id": "b039",
+   "lang": "en",
+   "category": "family.sibling",
+   "content": "The user's older brother Callum keeps bees near Nelson."
+  },
+  {
+   "id": "b040",
+   "lang": "en",
+   "category": "family.parent",
+   "content": "The user's mother lives in a retirement village in Timaru and likes a phone call on Sunday evenings."
+  },
+  {
+   "id": "b041",
+   "lang": "en",
+   "category": "home.house",
+   "content": "The household lives in a weatherboard villa on a steep street in Roslyn."
+  },
+  {
+   "id": "b042",
+   "lang": "en",
+   "category": "home.heating",
+   "content": "The house is heated by a wood burner in the front room."
+  },
+  {
+   "id": "b043",
+   "lang": "en",
+   "category": "home.garden",
+   "content": "The plum tree in the back garden fruits in February."
+  },
+  {
+   "id": "b044",
+   "lang": "en",
+   "category": "home.storage",
+   "content": "Spare organ pipes are stored in the garage under a blue tarpaulin."
+  },
+  {
+   "id": "b045",
+   "lang": "en",
+   "category": "home.lodger",
+   "content": "A lodger named Farid rents the downstairs room and works night shifts at the hospital."
+  },
+  {
+   "id": "b046",
+   "lang": "en",
+   "category": "preference.communication",
+   "content": "The user prefers short answers with the conclusion first."
+  },
+  {
+   "id": "b047",
+   "lang": "en",
+   "category": "preference.units",
+   "content": "The user wants measurements given in metric units, with pipe lengths also in feet."
+  },
+  {
+   "id": "b048",
+   "lang": "en",
+   "category": "preference.contact",
+   "content": "The user dislikes phone calls from clients and asks them to email instead."
+  },
+  {
+   "id": "b049",
+   "lang": "en",
+   "category": "preference.music",
+   "content": "The user finds background music distracting while working."
+  },
+  {
+   "id": "b050",
+   "lang": "en",
+   "category": "preference.reading",
+   "content": "The user reads Victorian detective novels before bed."
+  },
+  {
+   "id": "b051",
+   "lang": "en",
+   "category": "finance.tax",
+   "content": "The user files GST returns every two months."
+  },
+  {
+   "id": "b052",
+   "lang": "en",
+   "category": "finance.saving",
+   "content": "The user is saving for a small metal lathe."
+  },
+  {
+   "id": "b053",
+   "lang": "en",
+   "category": "finance.insurance",
+   "content": "The user's tool insurance renews on 14 March."
+  },
+  {
+   "id": "b054",
+   "lang": "en",
+   "category": "learning.course",
+   "content": "The user is taking an evening course in letterpress printing."
+  },
+  {
+   "id": "b055",
+   "lang": "en",
+   "category": "learning.skill",
+   "content": "The user is teaching themself to solder lead alloy pipes more neatly."
+  },
+  {
+   "id": "b056",
+   "lang": "en",
+   "category": "travel.plan",
+   "content": "The user will travel to the Netherlands in May to visit historic organs."
+  },
+  {
+   "id": "b057",
+   "lang": "en",
+   "category": "travel.preference",
+   "content": "The user always books an aisle seat on long flights."
+  },
+  {
+   "id": "b058",
+   "lang": "en",
+   "category": "community.volunteer",
+   "content": "The user helps run a monthly repair café at the public library."
+  },
+  {
+   "id": "b059",
+   "lang": "en",
+   "category": "tech.device",
+   "content": "The user keeps job notes on a cracked Samsung tablet."
+  },
+  {
+   "id": "b060",
+   "lang": "en",
+   "category": "tech.software",
+   "content": "The user tracks tuning temperaments in a spreadsheet named Meantone Log."
+  },
+  {
+   "id": "b061",
+   "lang": "zh",
+   "category": "food.cooking",
+   "content": "用户每年冬天自己做味噌，用的是本地产的黄豆。"
+  },
+  {
+   "id": "b062",
+   "lang": "zh",
+   "category": "food.cooking",
+   "content": "用户泡菜坛子里的老卤水已经养了四年。"
+  },
+  {
+   "id": "b063",
+   "lang": "zh",
+   "category": "food.cooking",
+   "content": "用户做麻婆豆腐时会用素肉末代替牛肉。"
+  },
+  {
+   "id": "b064",
+   "lang": "zh",
+   "category": "food.cooking",
+   "content": "用户最拿手的点心是红糖糍粑。"
+  },
+  {
+   "id": "b065",
+   "lang": "zh",
+   "category": "food.cooking",
+   "content": "用户周三晚上负责做全家的晚饭。"
+  },
+  {
+   "id": "b066",
+   "lang": "zh",
+   "category": "food.allergy",
+   "content": "用户的女儿对花生过敏，家里不买花生酱。"
+  },
+  {
+   "id": "b067",
+   "lang": "zh",
+   "category": "food.preference",
+   "content": "用户喜欢吃香菜，吃面一定要多放。"
+  },
+  {
+   "id": "b068",
+   "lang": "zh",
+   "category": "food.drink",
+   "content": "用户睡前喜欢喝一小杯陈皮水。"
+  },
+  {
+   "id": "b069",
+   "lang": "zh",
+   "category": "hobby.foraging",
+   "content": "用户秋天常去森林里采蘑菇。"
+  },
+  {
+   "id": "b070",
+   "lang": "zh",
+   "category": "hobby.foraging",
+   "content": "用户认不准的菌子一律不吃。"
+  },
+  {
+   "id": "b071",
+   "lang": "zh",
+   "category": "hobby.foraging",
+   "content": "用户的采菇地点在银峰保护区北坡，从不告诉别人。"
+  },
+  {
+   "id": "b072",
+   "lang": "zh",
+   "category": "hobby.foraging",
+   "content": "用户在用一本手绘笔记记录见过的菌类。"
+  },
+  {
+   "id": "b073",
+   "lang": "zh",
+   "category": "family.partner",
+   "content": "用户的伴侣叫文舟，是一名海洋声学研究员。"
+  },
+  {
+   "id": "b074",
+   "lang": "zh",
+   "category": "family.partner",
+   "content": "文舟每年二月要出海六周做鲸鱼录音。"
+  },
+  {
+   "id": "b075",
+   "lang": "zh",
+   "category": "family.partner",
+   "content": "用户和文舟的结婚纪念日是十一月九日。"
+  },
+  {
+   "id": "b076",
+   "lang": "zh",
+   "category": "family.partner",
+   "content": "文舟晕车很厉害，长途时要坐副驾驶。"
+  },
+  {
+   "id": "b077",
+   "lang": "zh",
+   "category": "family.partner",
+   "content": "文舟不爱过生日，只想安静地吃顿火锅。"
+  },
+  {
+   "id": "b078",
+   "lang": "zh",
+   "category": "family.parent",
+   "content": "用户的父亲住在成都，退休前是修钟表的。"
+  },
+  {
+   "id": "b079",
+   "lang": "zh",
+   "category": "family.parent",
+   "content": "用户的父亲去年做了白内障手术。"
+  },
+  {
+   "id": "b080",
+   "lang": "zh",
+   "category": "family.parent",
+   "content": "用户每周六上午和爸爸视频聊天。"
+  },
+  {
+   "id": "b081",
+   "lang": "zh",
+   "category": "family.parent",
+   "content": "用户打算明年春节接父亲来新西兰住三个月。"
+  },
+  {
+   "id": "b082",
+   "lang": "zh",
+   "category": "pet.tortoise",
+   "content": "用户家里养了一只叫老秤砣的乌龟。"
+  },
+  {
+   "id": "b083",
+   "lang": "zh",
+   "category": "pet.tortoise",
+   "content": "老秤砣冬眠的时候放在洗衣房的纸箱里。"
+  },
+  {
+   "id": "b084",
+   "lang": "zh",
+   "category": "pet.tortoise",
+   "content": "乌龟最爱吃蒲公英叶子。"
+  },
+  {
+   "id": "b085",
+   "lang": "zh",
+   "category": "health.dental",
+   "content": "用户晚上磨牙，睡觉要戴牙套。"
+  },
+  {
+   "id": "b086",
+   "lang": "zh",
+   "category": "health.exercise",
+   "content": "用户每天早上做十五分钟肩部康复拉伸。"
+  },
+  {
+   "id": "b087",
+   "lang": "zh",
+   "category": "health.medication",
+   "content": "用户花粉季节每天吃一片氯雷他定。"
+  },
+  {
+   "id": "b088",
+   "lang": "zh",
+   "category": "health.checkup",
+   "content": "用户每两年要做一次听力检查。"
+  },
+  {
+   "id": "b089",
+   "lang": "zh",
+   "category": "home.repair",
+   "content": "用户家浴室的排风扇坏了，还没换。"
+  },
+  {
+   "id": "b090",
+   "lang": "zh",
+   "category": "home.repair",
+   "content": "厨房水龙头有点漏水，用户打算自己换垫圈。"
+  },
+  {
+   "id": "b091",
+   "lang": "zh",
+   "category": "home.repair",
+   "content": "屋顶北面的铁皮在暴风雨后翘起来了。"
+  },
+  {
+   "id": "b092",
+   "lang": "zh",
+   "category": "home.appliance",
+   "content": "家里的洗碗机是博世的，经常报E15故障码。"
+  },
+  {
+   "id": "b093",
+   "lang": "zh",
+   "category": "home.network",
+   "content": "家里路由器放在楼梯下面的柜子里。"
+  },
+  {
+   "id": "b094",
+   "lang": "zh",
+   "category": "home.chore",
+   "content": "每周四晚上要把垃圾桶推到路边。"
+  },
+  {
+   "id": "b095",
+   "lang": "zh",
+   "category": "finance.mortgage",
+   "content": "房贷的固定利率将在明年七月到期。"
+  },
+  {
+   "id": "b096",
+   "lang": "zh",
+   "category": "finance.budget",
+   "content": "用户每月给女儿存一百五十纽币的教育金。"
+  },
+  {
+   "id": "b097",
+   "lang": "zh",
+   "category": "finance.account",
+   "content": "家里的日常开销用一个共同账户支付。"
+  },
+  {
+   "id": "b098",
+   "lang": "zh",
+   "category": "learning.language",
+   "content": "用户在学毛利语，每天背十个单词。"
+  },
+  {
+   "id": "b099",
+   "lang": "zh",
+   "category": "learning.language",
+   "content": "用户看得懂简单的德文管风琴图纸说明。"
+  },
+  {
+   "id": "b100",
+   "lang": "zh",
+   "category": "learning.music",
+   "content": "用户正在练习巴赫的一首三重奏鸣曲。"
+  },
+  {
+   "id": "b101",
+   "lang": "zh",
+   "category": "hobby.craft",
+   "content": "用户给家人织过很多毛线袜。"
+  },
+  {
+   "id": "b102",
+   "lang": "zh",
+   "category": "hobby.craft",
+   "content": "用户正在给女儿织一件墨绿色的毛衣。"
+  },
+  {
+   "id": "b103",
+   "lang": "zh",
+   "category": "hobby.games",
+   "content": "用户喜欢和邻居下围棋，水平大约业余二段。"
+  },
+  {
+   "id": "b104",
+   "lang": "zh",
+   "category": "hobby.photo",
+   "content": "用户用一台旧胶片相机拍教堂的彩色玻璃。"
+  },
+  {
+   "id": "b105",
+   "lang": "zh",
+   "category": "travel.past",
+   "content": "用户二十多岁时在京都一家木工坊当过一年学徒。"
+  },
+  {
+   "id": "b106",
+   "lang": "zh",
+   "category": "travel.wish",
+   "content": "用户一直想去冰岛看极光。"
+  },
+  {
+   "id": "b107",
+   "lang": "zh",
+   "category": "travel.packing",
+   "content": "用户出远门一定随身带自己的荞麦枕头。"
+  },
+  {
+   "id": "b108",
+   "lang": "zh",
+   "category": "schedule.routine",
+   "content": "用户周一到周五早上七点半送女儿上学前先遛狗。"
+  },
+  {
+   "id": "b109",
+   "lang": "zh",
+   "category": "schedule.holiday",
+   "content": "一月的前两周用户不接任何工作。"
+  },
+  {
+   "id": "b110",
+   "lang": "zh",
+   "category": "work.pricing",
+   "content": "用户调音的收费是每小时九十五纽币。"
+  },
+  {
+   "id": "b111",
+   "lang": "zh",
+   "category": "work.record",
+   "content": "每次修完乐器，用户都会在琴箱内侧用铅笔签上日期。"
+  },
+  {
+   "id": "b112",
+   "lang": "zh",
+   "category": "work.supplier",
+   "content": "用户用的木料主要来自本地一家回收旧房木材的店。"
+  },
+  {
+   "id": "b113",
+   "lang": "zh",
+   "category": "work.goal",
+   "content": "用户希望五年内开一个自己的小型修复工作室。"
+  },
+  {
+   "id": "b114",
+   "lang": "zh",
+   "category": "social.friend",
+   "content": "用户的好友阿棠在惠灵顿开了一家旧书店。"
+  },
+  {
+   "id": "b115",
+   "lang": "zh",
+   "category": "social.neighbor",
+   "content": "隔壁的帕特森太太有用户家的备用钥匙。"
+  },
+  {
+   "id": "b116",
+   "lang": "zh",
+   "category": "preference.gift",
+   "content": "用户不喜欢收到香薰蜡烛之类的礼物。"
+  },
+  {
+   "id": "b117",
+   "lang": "zh",
+   "category": "preference.temperature",
+   "content": "用户怕热不怕冷，室内超过二十二度就开窗。"
+  },
+  {
+   "id": "b118",
+   "lang": "zh",
+   "category": "preference.schedule",
+   "content": "用户不愿意在晚上八点以后讨论工作。"
+  },
+  {
+   "id": "b119",
+   "lang": "zh",
+   "category": "preference.shopping",
+   "content": "用户买东西倾向于买二手的、能修的。"
+  },
+  {
+   "id": "b120",
+   "lang": "zh",
+   "category": "tech.password",
+   "content": "用户用纸质小本子记Wi-Fi和设备的配置。"
+  }
+ ],
+ "queries": [
+  {
+   "id": "bq001",
+   "kind": "para_en",
+   "query": "What do they do for a living?",
+   "relevant": [
+    "b001"
+   ]
+  },
+  {
+   "id": "bq002",
+   "kind": "para_en",
+   "query": "Who is learning the craft under them?",
+   "relevant": [
+    "b008"
+   ]
+  },
+  {
+   "id": "bq003",
+   "kind": "para_en",
+   "query": "Canine companion's missing limb",
+   "relevant": [
+    "b009"
+   ]
+  },
+  {
+   "id": "bq004",
+   "kind": "para_en",
+   "query": "Which antibiotic must doctors avoid?",
+   "relevant": [
+    "b014"
+   ]
+  },
+  {
+   "id": "bq005",
+   "kind": "para_en",
+   "query": "Hearing trouble on one side",
+   "relevant": [
+    "b015"
+   ]
+  },
+  {
+   "id": "bq006",
+   "kind": "para_en",
+   "query": "Bedtime and rising hours",
+   "relevant": [
+    "b016"
+   ]
+  },
+  {
+   "id": "bq007",
+   "kind": "para_en",
+   "query": "Disliked confectionery flavour",
+   "relevant": [
+    "b019"
+   ]
+  },
+  {
+   "id": "bq008",
+   "kind": "para_en",
+   "query": "Morning hot beverage choice",
+   "relevant": [
+    "b020"
+   ]
+  },
+  {
+   "id": "bq009",
+   "kind": "para_en",
+   "query": "Longest dip when it's freezing",
+   "relevant": [
+    "b024"
+   ]
+  },
+  {
+   "id": "bq010",
+   "kind": "para_en",
+   "query": "Weekend bathing club nickname",
+   "relevant": [
+    "b025"
+   ]
+  },
+  {
+   "id": "bq011",
+   "kind": "para_en",
+   "query": "Athletic ambition ahead of a milestone birthday",
+   "relevant": [
+    "b026"
+   ]
+  },
+  {
+   "id": "bq012",
+   "kind": "para_en",
+   "query": "Ham operator identifier",
+   "relevant": [
+    "b027"
+   ]
+  },
+  {
+   "id": "bq013",
+   "kind": "para_en",
+   "query": "Portable rig model they own",
+   "relevant": [
+    "b028"
+   ]
+  },
+  {
+   "id": "bq014",
+   "kind": "para_en",
+   "query": "Quirk affecting vehicle entry",
+   "relevant": [
+    "b033"
+   ]
+  },
+  {
+   "id": "bq015",
+   "kind": "para_en",
+   "query": "Pedal transport for nearby errands",
+   "relevant": [
+    "b034"
+   ]
+  },
+  {
+   "id": "bq016",
+   "kind": "para_en",
+   "query": "Age of their kid?",
+   "relevant": [
+    "b035"
+   ]
+  },
+  {
+   "id": "bq017",
+   "kind": "para_en",
+   "query": "Child's brass instrument",
+   "relevant": [
+    "b036"
+   ]
+  },
+  {
+   "id": "bq018",
+   "kind": "para_en",
+   "query": "Sibling's apiary hobby",
+   "relevant": [
+    "b039"
+   ]
+  },
+  {
+   "id": "bq019",
+   "kind": "para_en",
+   "query": "What warms their home?",
+   "relevant": [
+    "b042"
+   ]
+  },
+  {
+   "id": "bq020",
+   "kind": "para_en",
+   "query": "Tenant occupation and hours",
+   "relevant": [
+    "b045"
+   ]
+  },
+  {
+   "id": "bq021",
+   "kind": "para_en",
+   "query": "How should replies be structured?",
+   "relevant": [
+    "b046"
+   ]
+  },
+  {
+   "id": "bq022",
+   "kind": "para_en",
+   "query": "Do melodies bother them on the job?",
+   "relevant": [
+    "b049"
+   ]
+  },
+  {
+   "id": "bq023",
+   "kind": "para_en",
+   "query": "Nighttime fiction genre",
+   "relevant": [
+    "b050"
+   ]
+  },
+  {
+   "id": "bq024",
+   "kind": "para_en",
+   "query": "Sales levy filing frequency",
+   "relevant": [
+    "b051"
+   ]
+  },
+  {
+   "id": "bq025",
+   "kind": "para_en",
+   "query": "Big purchase they're putting money aside for",
+   "relevant": [
+    "b052"
+   ]
+  },
+  {
+   "id": "bq026",
+   "kind": "para_en",
+   "query": "When does coverage lapse?",
+   "relevant": [
+    "b053"
+   ]
+  },
+  {
+   "id": "bq027",
+   "kind": "para_en",
+   "query": "Which foreign country are they heading to?",
+   "relevant": [
+    "b056"
+   ]
+  },
+  {
+   "id": "bq028",
+   "kind": "para_en",
+   "query": "Where on the plane do they sit?",
+   "relevant": [
+    "b057"
+   ]
+  },
+  {
+   "id": "bq029",
+   "kind": "para_en",
+   "query": "Charity fixing event",
+   "relevant": [
+    "b058"
+   ]
+  },
+  {
+   "id": "bq030",
+   "kind": "para_en",
+   "query": "Broken gadget used for work records",
+   "relevant": [
+    "b059"
+   ]
+  },
+  {
+   "id": "bq031",
+   "kind": "para_zh",
+   "query": "自制发酵豆酱的习惯",
+   "relevant": [
+    "b061"
+   ]
+  },
+  {
+   "id": "bq032",
+   "kind": "para_zh",
+   "query": "腌酸菜的陈年汤汁",
+   "relevant": [
+    "b062"
+   ]
+  },
+  {
+   "id": "bq033",
+   "kind": "para_zh",
+   "query": "娃不能碰哪种坚果",
+   "relevant": [
+    "b066"
+   ]
+  },
+  {
+   "id": "bq034",
+   "kind": "para_zh",
+   "query": "就寝时的饮品",
+   "relevant": [
+    "b068"
+   ]
+  },
+  {
+   "id": "bq035",
+   "kind": "para_zh",
+   "query": "野外识别不了的菇怎么办",
+   "relevant": [
+    "b070"
+   ]
+  },
+  {
+   "id": "bq036",
+   "kind": "para_zh",
+   "query": "爱人的职业是什么",
+   "relevant": [
+    "b073",
+    "b074"
+   ]
+  },
+  {
+   "id": "bq037",
+   "kind": "para_zh",
+   "query": "另一半哪个月远航考察",
+   "relevant": [
+    "b074"
+   ]
+  },
+  {
+   "id": "bq038",
+   "kind": "para_zh",
+   "query": "两口子哪天庆祝成婚周年",
+   "relevant": [
+    "b075"
+   ]
+  },
+  {
+   "id": "bq039",
+   "kind": "para_zh",
+   "query": "老爹以前干哪一行",
+   "relevant": [
+    "b078"
+   ]
+  },
+  {
+   "id": "bq040",
+   "kind": "para_zh",
+   "query": "长辈动过什么眼科治疗",
+   "relevant": [
+    "b079"
+   ]
+  },
+  {
+   "id": "bq041",
+   "kind": "para_zh",
+   "query": "爬宠叫啥名字",
+   "relevant": [
+    "b082"
+   ]
+  },
+  {
+   "id": "bq042",
+   "kind": "para_zh",
+   "query": "过敏时服用的药物",
+   "relevant": [
+    "b087"
+   ]
+  },
+  {
+   "id": "bq043",
+   "kind": "para_zh",
+   "query": "洗手间换气设备故障",
+   "relevant": [
+    "b089"
+   ]
+  },
+  {
+   "id": "bq044",
+   "kind": "para_zh",
+   "query": "按揭什么时候重新定息",
+   "relevant": [
+    "b095"
+   ]
+  },
+  {
+   "id": "bq045",
+   "kind": "para_zh",
+   "query": "给小孩攒学费的金额",
+   "relevant": [
+    "b096"
+   ]
+  },
+  {
+   "id": "bq046",
+   "kind": "para_zh",
+   "query": "在研习哪种原住民语言",
+   "relevant": [
+    "b098"
+   ]
+  },
+  {
+   "id": "bq047",
+   "kind": "para_zh",
+   "query": "对弈爱好和段位",
+   "relevant": [
+    "b103"
+   ]
+  },
+  {
+   "id": "bq048",
+   "kind": "para_zh",
+   "query": "摄影器材和拍摄对象",
+   "relevant": [
+    "b104"
+   ]
+  },
+  {
+   "id": "bq049",
+   "kind": "para_zh",
+   "query": "年轻那会儿在日本的经历",
+   "relevant": [
+    "b105"
+   ]
+  },
+  {
+   "id": "bq050",
+   "kind": "para_zh",
+   "query": "渴望目睹的北极天象",
+   "relevant": [
+    "b106"
+   ]
+  },
+  {
+   "id": "bq051",
+   "kind": "para_zh",
+   "query": "旅行时必备的寝具",
+   "relevant": [
+    "b107"
+   ]
+  },
+  {
+   "id": "bq052",
+   "kind": "para_zh",
+   "query": "年初休假安排",
+   "relevant": [
+    "b109"
+   ]
+  },
+  {
+   "id": "bq053",
+   "kind": "para_zh",
+   "query": "上门校音怎么计费",
+   "relevant": [
+    "b110"
+   ]
+  },
+  {
+   "id": "bq054",
+   "kind": "para_zh",
+   "query": "长远的创业梦想",
+   "relevant": [
+    "b113"
+   ]
+  },
+  {
+   "id": "bq055",
+   "kind": "para_zh",
+   "query": "哪位朋友经营书籍生意",
+   "relevant": [
+    "b114"
+   ]
+  },
+  {
+   "id": "bq056",
+   "kind": "para_zh",
+   "query": "谁替我们保管门匙",
+   "relevant": [
+    "b115"
+   ]
+  },
+  {
+   "id": "bq057",
+   "kind": "para_zh",
+   "query": "送什么会让人嫌弃",
+   "relevant": [
+    "b116"
+   ]
+  },
+  {
+   "id": "bq058",
+   "kind": "para_zh",
+   "query": "房间多热会通风",
+   "relevant": [
+    "b117"
+   ]
+  },
+  {
+   "id": "bq059",
+   "kind": "para_zh",
+   "query": "夜间不想谈公事的时间点",
+   "relevant": [
+    "b118"
+   ]
+  },
+  {
+   "id": "bq060",
+   "kind": "para_zh",
+   "query": "消费观念偏好旧物",
+   "relevant": [
+    "b119"
+   ]
+  },
+  {
+   "id": "bq061",
+   "kind": "en_zh",
+   "query": "homemade miso",
+   "relevant": [
+    "b061"
+   ]
+  },
+  {
+   "id": "bq062",
+   "kind": "en_zh",
+   "query": "peanut allergy in the family",
+   "relevant": [
+    "b066"
+   ]
+  },
+  {
+   "id": "bq063",
+   "kind": "en_zh",
+   "query": "does the user like cilantro",
+   "relevant": [
+    "b067"
+   ]
+  },
+  {
+   "id": "bq064",
+   "kind": "en_zh",
+   "query": "secret mushroom picking spot",
+   "relevant": [
+    "b071"
+   ]
+  },
+  {
+   "id": "bq065",
+   "kind": "en_zh",
+   "query": "partner's job",
+   "relevant": [
+    "b073",
+    "b074"
+   ]
+  },
+  {
+   "id": "bq066",
+   "kind": "en_zh",
+   "query": "when is our wedding anniversary",
+   "relevant": [
+    "b075"
+   ]
+  },
+  {
+   "id": "bq067",
+   "kind": "en_zh",
+   "query": "where does dad live",
+   "relevant": [
+    "b078"
+   ]
+  },
+  {
+   "id": "bq068",
+   "kind": "en_zh",
+   "query": "weekly video call with father",
+   "relevant": [
+    "b080"
+   ]
+  },
+  {
+   "id": "bq069",
+   "kind": "en_zh",
+   "query": "what is the pet tortoise's name",
+   "relevant": [
+    "b082"
+   ]
+  },
+  {
+   "id": "bq070",
+   "kind": "en_zh",
+   "query": "where does the tortoise hibernate",
+   "relevant": [
+    "b083"
+   ]
+  },
+  {
+   "id": "bq071",
+   "kind": "en_zh",
+   "query": "teeth grinding at night",
+   "relevant": [
+    "b085"
+   ]
+  },
+  {
+   "id": "bq072",
+   "kind": "en_zh",
+   "query": "dishwasher error",
+   "relevant": [
+    "b092"
+   ]
+  },
+  {
+   "id": "bq073",
+   "kind": "en_zh",
+   "query": "where is the router",
+   "relevant": [
+    "b093"
+   ]
+  },
+  {
+   "id": "bq074",
+   "kind": "en_zh",
+   "query": "which night do the bins go out",
+   "relevant": [
+    "b094"
+   ]
+  },
+  {
+   "id": "bq075",
+   "kind": "en_zh",
+   "query": "mortgage rate expiry",
+   "relevant": [
+    "b095"
+   ]
+  },
+  {
+   "id": "bq076",
+   "kind": "en_zh",
+   "query": "Go rank",
+   "relevant": [
+    "b103"
+   ]
+  },
+  {
+   "id": "bq077",
+   "kind": "en_zh",
+   "query": "dream trip to see the northern lights",
+   "relevant": [
+    "b106"
+   ]
+  },
+  {
+   "id": "bq078",
+   "kind": "en_zh",
+   "query": "hourly tuning rate",
+   "relevant": [
+    "b110"
+   ]
+  },
+  {
+   "id": "bq079",
+   "kind": "en_zh",
+   "query": "who has a spare key",
+   "relevant": [
+    "b115"
+   ]
+  },
+  {
+   "id": "bq080",
+   "kind": "en_zh",
+   "query": "leaking tap in the kitchen",
+   "relevant": [
+    "b090"
+   ]
+  },
+  {
+   "id": "bq081",
+   "kind": "en_zh",
+   "query": "roof damage after the storm",
+   "relevant": [
+    "b091"
+   ]
+  },
+  {
+   "id": "bq082",
+   "kind": "en_zh",
+   "query": "sweater being knitted for daughter",
+   "relevant": [
+    "b102"
+   ]
+  },
+  {
+   "id": "bq083",
+   "kind": "en_zh",
+   "query": "Bach piece being practised",
+   "relevant": [
+    "b100"
+   ]
+  },
+  {
+   "id": "bq084",
+   "kind": "en_zh",
+   "query": "who cooks on Wednesdays",
+   "relevant": [
+    "b065"
+   ]
+  },
+  {
+   "id": "bq085",
+   "kind": "zh_en",
+   "query": "用户对什么药过敏",
+   "relevant": [
+    "b014"
+   ]
+  },
+  {
+   "id": "bq086",
+   "kind": "zh_en",
+   "query": "狗狗叫什么名字",
+   "relevant": [
+    "b009"
+   ]
+  },
+  {
+   "id": "bq087",
+   "kind": "zh_en",
+   "query": "宠物狗害怕什么声音",
+   "relevant": [
+    "b010"
+   ]
+  },
+  {
+   "id": "bq088",
+   "kind": "zh_en",
+   "query": "毛孩子的兽医是谁",
+   "relevant": [
+    "b013"
+   ]
+  },
+  {
+   "id": "bq089",
+   "kind": "zh_en",
+   "query": "用户开什么车",
+   "relevant": [
+    "b031"
+   ]
+  },
+  {
+   "id": "bq090",
+   "kind": "zh_en",
+   "query": "车检什么时候到期",
+   "relevant": [
+    "b032"
+   ]
+  },
+  {
+   "id": "bq091",
+   "kind": "zh_en",
+   "query": "女儿学什么乐器",
+   "relevant": [
+    "b036"
+   ]
+  },
+  {
+   "id": "bq092",
+   "kind": "zh_en",
+   "query": "几点接孩子放学",
+   "relevant": [
+    "b038"
+   ]
+  },
+  {
+   "id": "bq093",
+   "kind": "zh_en",
+   "query": "哥哥是做什么的",
+   "relevant": [
+    "b039"
+   ]
+  },
+  {
+   "id": "bq094",
+   "kind": "zh_en",
+   "query": "妈妈住在哪里",
+   "relevant": [
+    "b040"
+   ]
+  },
+  {
+   "id": "bq095",
+   "kind": "zh_en",
+   "query": "冬泳最多游多久",
+   "relevant": [
+    "b024"
+   ]
+  },
+  {
+   "id": "bq096",
+   "kind": "zh_en",
+   "query": "业余电台呼号",
+   "relevant": [
+    "b027"
+   ]
+  },
+  {
+   "id": "bq097",
+   "kind": "zh_en",
+   "query": "家里怎么取暖",
+   "relevant": [
+    "b042"
+   ]
+  },
+  {
+   "id": "bq098",
+   "kind": "zh_en",
+   "query": "李子树什么时候结果",
+   "relevant": [
+    "b043"
+   ]
+  },
+  {
+   "id": "bq099",
+   "kind": "zh_en",
+   "query": "备用音管放在哪儿",
+   "relevant": [
+    "b044"
+   ]
+  },
+  {
+   "id": "bq100",
+   "kind": "zh_en",
+   "query": "楼下租客的工作",
+   "relevant": [
+    "b045"
+   ]
+  },
+  {
+   "id": "bq101",
+   "kind": "zh_en",
+   "query": "回答风格偏好",
+   "relevant": [
+    "b046"
+   ]
+  },
+  {
+   "id": "bq102",
+   "kind": "zh_en",
+   "query": "客户应该怎么联系用户",
+   "relevant": [
+    "b048"
+   ]
+  },
+  {
+   "id": "bq103",
+   "kind": "zh_en",
+   "query": "多久报一次消费税",
+   "relevant": [
+    "b051"
+   ]
+  },
+  {
+   "id": "bq104",
+   "kind": "zh_en",
+   "query": "在上什么夜校课程",
+   "relevant": [
+    "b054"
+   ]
+  },
+  {
+   "id": "bq105",
+   "kind": "zh_en",
+   "query": "明年五月去哪个国家",
+   "relevant": [
+    "b056"
+   ]
+  },
+  {
+   "id": "bq106",
+   "kind": "zh_en",
+   "query": "坐飞机喜欢什么座位",
+   "relevant": [
+    "b057"
+   ]
+  },
+  {
+   "id": "bq107",
+   "kind": "zh_en",
+   "query": "肩膀受过什么伤",
+   "relevant": [
+    "b017"
+   ]
+  },
+  {
+   "id": "bq108",
+   "kind": "zh_en",
+   "query": "老花镜度数",
+   "relevant": [
+    "b018"
+   ]
+  },
+  {
+   "id": "bq109",
+   "kind": "exact",
+   "query": "Meantone Log spreadsheet",
+   "relevant": [
+    "b060"
+   ]
+  },
+  {
+   "id": "bq110",
+   "kind": "exact",
+   "query": "Yaesu FT-818",
+   "relevant": [
+    "b028"
+   ]
+  },
+  {
+   "id": "bq111",
+   "kind": "exact",
+   "query": "Blue Toes swimmers",
+   "relevant": [
+    "b025"
+   ]
+  },
+  {
+   "id": "bq112",
+   "kind": "exact",
+   "query": "Toyota Hiace Wardrobe",
+   "relevant": [
+    "b031"
+   ]
+  },
+  {
+   "id": "bq113",
+   "kind": "exact",
+   "query": "voicing knife hacksaw blade",
+   "relevant": [
+    "b005"
+   ]
+  },
+  {
+   "id": "bq114",
+   "kind": "exact",
+   "query": "1887 chapel organ in Oamaru",
+   "relevant": [
+    "b002"
+   ]
+  },
+  {
+   "id": "bq115",
+   "kind": "exact",
+   "query": "Dr. Amberly Mornington",
+   "relevant": [
+    "b013"
+   ]
+  },
+  {
+   "id": "bq116",
+   "kind": "exact",
+   "query": "letterpress printing course",
+   "relevant": [
+    "b054"
+   ]
+  },
+  {
+   "id": "bq117",
+   "kind": "exact",
+   "query": "Nepalese takeaway George Street",
+   "relevant": [
+    "b022"
+   ]
+  },
+  {
+   "id": "bq118",
+   "kind": "exact",
+   "query": "博世洗碗机E15",
+   "relevant": [
+    "b092"
+   ]
+  },
+  {
+   "id": "bq119",
+   "kind": "exact",
+   "query": "氯雷他定用量",
+   "relevant": [
+    "b087"
+   ]
+  },
+  {
+   "id": "bq120",
+   "kind": "exact",
+   "query": "老秤砣冬眠",
+   "relevant": [
+    "b083"
+   ]
+  },
+  {
+   "id": "bq121",
+   "kind": "exact",
+   "query": "银峰保护区北坡",
+   "relevant": [
+    "b071"
+   ]
+  },
+  {
+   "id": "bq122",
+   "kind": "exact",
+   "query": "那个荞麦枕头",
+   "relevant": [
+    "b107"
+   ]
+  },
+  {
+   "id": "bq123",
+   "kind": "exact",
+   "query": "帕特森太太 备用钥匙",
+   "relevant": [
+    "b115"
+   ]
+  },
+  {
+   "id": "bq124",
+   "kind": "exact",
+   "query": "一小杯陈皮水",
+   "relevant": [
+    "b068"
+   ]
+  },
+  {
+   "id": "bq125",
+   "kind": "exact",
+   "query": "拿手红糖糍粑",
+   "relevant": [
+    "b064"
+   ]
+  },
+  {
+   "id": "bq126",
+   "kind": "exact",
+   "query": "毛利语单词",
+   "relevant": [
+    "b098"
+   ]
+  },
+  {
+   "id": "bq127",
+   "kind": "none",
+   "query": "What is the user's blood type?",
+   "relevant": []
+  },
+  {
+   "id": "bq128",
+   "kind": "none",
+   "query": "Favourite football team",
+   "relevant": []
+  },
+  {
+   "id": "bq129",
+   "kind": "none",
+   "query": "Does the user have a cat?",
+   "relevant": []
+  },
+  {
+   "id": "bq130",
+   "kind": "none",
+   "query": "When is the user's own birthday?",
+   "relevant": []
+  },
+  {
+   "id": "bq131",
+   "kind": "none",
+   "query": "Which streaming services do they pay for?",
+   "relevant": []
+  },
+  {
+   "id": "bq132",
+   "kind": "none",
+   "query": "What phone plan is the user on?",
+   "relevant": []
+  },
+  {
+   "id": "bq133",
+   "kind": "none",
+   "query": "Is the user vaccinated against tetanus?",
+   "relevant": []
+  },
+  {
+   "id": "bq134",
+   "kind": "none",
+   "query": "Name of Mina's school",
+   "relevant": []
+  },
+  {
+   "id": "bq135",
+   "kind": "none",
+   "query": "What size shoes do they wear?",
+   "relevant": []
+  },
+  {
+   "id": "bq136",
+   "kind": "none",
+   "query": "用户的护照什么时候过期？",
+   "relevant": []
+  },
+  {
+   "id": "bq137",
+   "kind": "none",
+   "query": "用户喜欢看什么电视剧",
+   "relevant": []
+  },
+  {
+   "id": "bq138",
+   "kind": "none",
+   "query": "家里用哪家电力公司",
+   "relevant": []
+  },
+  {
+   "id": "bq139",
+   "kind": "none",
+   "query": "用户有没有纹身",
+   "relevant": []
+  },
+  {
+   "id": "bq140",
+   "kind": "none",
+   "query": "用户的牙医叫什么",
+   "relevant": []
+  },
+  {
+   "id": "bq141",
+   "kind": "none",
+   "query": "最喜欢的颜色",
+   "relevant": []
+  },
+  {
+   "id": "bq142",
+   "kind": "none",
+   "query": "用户会滑雪吗",
+   "relevant": []
+  },
+  {
+   "id": "bq143",
+   "kind": "none",
+   "query": "健身房会员卡",
+   "relevant": []
+  },
+  {
+   "id": "bq144",
+   "kind": "none",
+   "query": "女儿的生日是哪天",
+   "relevant": []
+  }
+ ],
+ "pairs": [
+  {
+   "id": "bp001",
+   "kind": "same_en",
+   "a": "The user parks behind the bakery on weekdays.",
+   "b": "From Monday to Friday, the user leaves the car at the back of the bake shop.",
+   "same": true
+  },
+  {
+   "id": "bp002",
+   "kind": "same_en",
+   "a": "The user's locker code at the pool ends in seven.",
+   "b": "The last digit of the user's swimming-pool locker combination is 7.",
+   "same": true
+  },
+  {
+   "id": "bp003",
+   "kind": "same_en",
+   "a": "The user would rather be texted than rung.",
+   "b": "Messaging is preferable to calling when contacting the user.",
+   "same": true
+  },
+  {
+   "id": "bp004",
+   "kind": "same_en",
+   "a": "The user's niece is studying to be a midwife.",
+   "b": "The daughter of the user's sibling is training in midwifery.",
+   "same": true
+  },
+  {
+   "id": "bp005",
+   "kind": "same_en",
+   "a": "The user can't digest lactose.",
+   "b": "Milk sugar upsets the user's stomach because they are unable to break it down.",
+   "same": true
+  },
+  {
+   "id": "bp006",
+   "kind": "same_en",
+   "a": "The user waters the orchids every Saturday.",
+   "b": "Saturday is when the user gives the orchids their weekly drink.",
+   "same": true
+  },
+  {
+   "id": "bp007",
+   "kind": "same_en",
+   "a": "The user's passport is kept in the piano bench.",
+   "b": "You will find the user's passport stored inside the seat at the piano.",
+   "same": true
+  },
+  {
+   "id": "bp008",
+   "kind": "same_en",
+   "a": "The user ran their first half marathon in Auckland.",
+   "b": "Auckland was where the user completed a 21 km race for the first time.",
+   "same": true
+  },
+  {
+   "id": "bp009",
+   "kind": "same_en",
+   "a": "The user finds it hard to remember faces.",
+   "b": "Recognising people by their faces is difficult for the user.",
+   "same": true
+  },
+  {
+   "id": "bp010",
+   "kind": "same_en",
+   "a": "The user's accountant retires at the end of the year.",
+   "b": "When December is over, the person who does the user's books will have stopped working.",
+   "same": true
+  },
+  {
+   "id": "bp011",
+   "kind": "same_en",
+   "a": "The user owns two sewing machines.",
+   "b": "There is a pair of sewing machines among the user's belongings.",
+   "same": true
+  },
+  {
+   "id": "bp012",
+   "kind": "same_en",
+   "a": "The user never checks email on holiday.",
+   "b": "While on leave, the user leaves the inbox completely unread.",
+   "same": true
+  },
+  {
+   "id": "bp013",
+   "kind": "same_en",
+   "a": "The user's landline has been disconnected.",
+   "b": "There is no longer a working fixed-line phone for the user.",
+   "same": true
+  },
+  {
+   "id": "bp014",
+   "kind": "same_en",
+   "a": "The user mows the lawn about once a fortnight.",
+   "b": "Roughly every two weeks the user cuts the grass.",
+   "same": true
+  },
+  {
+   "id": "bp015",
+   "kind": "same_en",
+   "a": "The user is frightened of deep-sea creatures.",
+   "b": "Animals from the ocean depths scare the user.",
+   "same": true
+  },
+  {
+   "id": "bp016",
+   "kind": "same_en",
+   "a": "The user's favourite season is autumn.",
+   "b": "Of all the times of year, the user likes fall best.",
+   "same": true
+  },
+  {
+   "id": "bp017",
+   "kind": "same_en",
+   "a": "The user sold the caravan last spring.",
+   "b": "The caravan was disposed of by sale in the user's previous springtime.",
+   "same": true
+  },
+  {
+   "id": "bp018",
+   "kind": "same_en",
+   "a": "The user's doctor advised cutting down on salt.",
+   "b": "The GP told the user to eat less sodium.",
+   "same": true
+  },
+  {
+   "id": "bp019",
+   "kind": "same_en",
+   "a": "The user keeps a diary in pencil.",
+   "b": "The user's journal entries are all written with a pencil.",
+   "same": true
+  },
+  {
+   "id": "bp020",
+   "kind": "same_en",
+   "a": "The user shares an allotment with a colleague.",
+   "b": "A workmate and the user jointly tend one garden plot.",
+   "same": true
+  },
+  {
+   "id": "bp021",
+   "kind": "same_en",
+   "a": "The user's glasses have tortoiseshell frames.",
+   "b": "The frames on the user's spectacles are a tortoiseshell pattern.",
+   "same": true
+  },
+  {
+   "id": "bp022",
+   "kind": "same_en",
+   "a": "The user gets seasick on ferries.",
+   "b": "Boat crossings leave the user feeling nauseous.",
+   "same": true
+  },
+  {
+   "id": "bp023",
+   "kind": "same_en",
+   "a": "The user donates blood every four months.",
+   "b": "Three times a year, at even intervals, the user gives blood.",
+   "same": true
+  },
+  {
+   "id": "bp024",
+   "kind": "same_en",
+   "a": "The user learned to drive at thirty.",
+   "b": "The user was thirty when they first became able to drive a car.",
+   "same": true
+  },
+  {
+   "id": "bp025",
+   "kind": "same_zh",
+   "a": "用户每天早上喝一杯温水。",
+   "b": "早晨起来，用户习惯先来杯不烫不凉的白开水。",
+   "same": true
+  },
+  {
+   "id": "bp026",
+   "kind": "same_zh",
+   "a": "用户的自行车是红色的。",
+   "b": "用户骑的那辆单车，车身是红颜色。",
+   "same": true
+  },
+  {
+   "id": "bp027",
+   "kind": "same_zh",
+   "a": "用户不会游蝶泳。",
+   "b": "蝶泳这种泳姿用户还没掌握。",
+   "same": true
+  },
+  {
+   "id": "bp028",
+   "kind": "same_zh",
+   "a": "用户的姑姑住在西安。",
+   "b": "用户父亲的姐妹在西安定居。",
+   "same": true
+  },
+  {
+   "id": "bp029",
+   "kind": "same_zh",
+   "a": "用户讨厌排队。",
+   "b": "要站着等一长串人，用户会很烦。",
+   "same": true
+  },
+  {
+   "id": "bp030",
+   "kind": "same_zh",
+   "a": "用户周末常去逛旧货市场。",
+   "b": "一到星期六日，用户多半会到跳蚤市场转转。",
+   "same": true
+  },
+  {
+   "id": "bp031",
+   "kind": "same_zh",
+   "a": "用户的电脑密码每三个月换一次。",
+   "b": "用户每个季度更新一回电脑的登录口令。",
+   "same": true
+  },
+  {
+   "id": "bp032",
+   "kind": "same_zh",
+   "a": "用户家阳台上种了薄荷。",
+   "b": "薄荷被用户养在自家阳台。",
+   "same": true
+  },
+  {
+   "id": "bp033",
+   "kind": "same_zh",
+   "a": "用户对猫毛过敏。",
+   "b": "一接触猫掉的毛，用户就会出现过敏反应。",
+   "same": true
+  },
+  {
+   "id": "bp034",
+   "kind": "same_zh",
+   "a": "用户习惯用左手写字。",
+   "b": "用户是个左撇子，写字用左手。",
+   "same": true
+  },
+  {
+   "id": "bp035",
+   "kind": "same_zh",
+   "a": "用户的体检安排在每年四月。",
+   "b": "用户固定在每年的四月份做健康检查。",
+   "same": true
+  },
+  {
+   "id": "bp036",
+   "kind": "same_zh",
+   "a": "用户喜欢不加糖的豆浆。",
+   "b": "喝豆浆时，用户偏爱无糖的。",
+   "same": true
+  },
+  {
+   "id": "bp037",
+   "kind": "same_zh",
+   "a": "用户的表弟在学做面包。",
+   "b": "用户舅舅家的儿子正在练习烘焙面包的手艺。",
+   "same": true
+  },
+  {
+   "id": "bp038",
+   "kind": "same_zh",
+   "a": "用户怕坐飞机。",
+   "b": "乘坐航班会让用户感到恐惧。",
+   "same": true
+  },
+  {
+   "id": "bp039",
+   "kind": "same_zh",
+   "a": "用户的手机常年静音。",
+   "b": "用户一直把电话调成不响铃的状态。",
+   "same": true
+  },
+  {
+   "id": "bp040",
+   "kind": "same_zh",
+   "a": "用户午饭后要小睡二十分钟。",
+   "b": "吃完中饭，用户得眯上二十来分钟。",
+   "same": true
+  },
+  {
+   "id": "bp041",
+   "kind": "same_zh",
+   "a": "用户正在戒甜食。",
+   "b": "用户目前在努力不吃甜的东西。",
+   "same": true
+  },
+  {
+   "id": "bp042",
+   "kind": "same_zh",
+   "a": "用户的车位在地下二层。",
+   "b": "用户停车的固定位置位于负二楼。",
+   "same": true
+  },
+  {
+   "id": "bp043",
+   "kind": "same_zh",
+   "a": "用户从不熬夜。",
+   "b": "晚睡这种事，用户一次也不做。",
+   "same": true
+  },
+  {
+   "id": "bp044",
+   "kind": "same_zh",
+   "a": "用户收藏了很多老邮票。",
+   "b": "旧邮票是用户攒下了不少的藏品。",
+   "same": true
+  },
+  {
+   "id": "bp045",
+   "kind": "same_zh",
+   "a": "用户做饭很少放味精。",
+   "b": "用户烧菜时几乎不用味精。",
+   "same": true
+  },
+  {
+   "id": "bp046",
+   "kind": "same_zh",
+   "a": "用户的房东养了一条金毛。",
+   "b": "出租房子给用户的人家里有只金毛犬。",
+   "same": true
+  },
+  {
+   "id": "bp047",
+   "kind": "same_zh",
+   "a": "用户打算换一副新眼镜。",
+   "b": "用户计划重新配副眼镜。",
+   "same": true
+  },
+  {
+   "id": "bp048",
+   "kind": "same_zh",
+   "a": "用户小时候在海边长大。",
+   "b": "用户的童年是在靠海的地方度过的。",
+   "same": true
+  },
+  {
+   "id": "bp049",
+   "kind": "same_cross",
+   "a": "The user takes the number 8 bus to the workshop.",
+   "b": "用户坐8路公交车去作坊。",
+   "same": true
+  },
+  {
+   "id": "bp050",
+   "kind": "same_cross",
+   "a": "The user is allergic to shellfish.",
+   "b": "用户吃贝壳类海鲜会过敏。",
+   "same": true
+  },
+  {
+   "id": "bp051",
+   "kind": "same_cross",
+   "a": "The user's sister teaches chemistry at a high school.",
+   "b": "用户的姐妹在一所中学教化学。",
+   "same": true
+  },
+  {
+   "id": "bp052",
+   "kind": "same_cross",
+   "a": "The user goes to yoga on Wednesday evenings.",
+   "b": "每周三晚上，用户去上瑜伽课。",
+   "same": true
+  },
+  {
+   "id": "bp053",
+   "kind": "same_cross",
+   "a": "The user cannot whistle.",
+   "b": "用户不会吹口哨。",
+   "same": true
+  },
+  {
+   "id": "bp054",
+   "kind": "same_cross",
+   "a": "The user keeps the spare car key in a teapot.",
+   "b": "用户把汽车备用钥匙放在茶壶里。",
+   "same": true
+  },
+  {
+   "id": "bp055",
+   "kind": "same_cross",
+   "a": "The user wants to learn to weld next year.",
+   "b": "用户明年想学电焊。",
+   "same": true
+  },
+  {
+   "id": "bp056",
+   "kind": "same_cross",
+   "a": "The user's internet bill is paid automatically on the 3rd.",
+   "b": "用户的网费每月3号自动扣款。",
+   "same": true
+  },
+  {
+   "id": "bp057",
+   "kind": "same_cross",
+   "a": "The user dislikes being photographed.",
+   "b": "用户不喜欢被人拍照。",
+   "same": true
+  },
+  {
+   "id": "bp058",
+   "kind": "same_cross",
+   "a": "The user's paternal grandfather was a fisherman.",
+   "b": "用户的爷爷以前是渔民。",
+   "same": true
+  },
+  {
+   "id": "bp059",
+   "kind": "same_cross",
+   "a": "The user sleeps with the window open.",
+   "b": "用户睡觉时开着窗户。",
+   "same": true
+  },
+  {
+   "id": "bp060",
+   "kind": "same_cross",
+   "a": "The user has two fillings in the lower molars.",
+   "b": "用户下排臼齿补过两颗牙。",
+   "same": true
+  },
+  {
+   "id": "bp061",
+   "kind": "same_cross",
+   "a": "The user's favourite dumpling filling is chive and egg.",
+   "b": "用户最爱韭菜鸡蛋馅的饺子。",
+   "same": true
+  },
+  {
+   "id": "bp062",
+   "kind": "same_cross",
+   "a": "The user walks to the post office on Friday afternoons.",
+   "b": "周五下午用户会步行去邮局。",
+   "same": true
+  },
+  {
+   "id": "bp063",
+   "kind": "same_cross",
+   "a": "The user's winter coat is at the dry cleaner.",
+   "b": "用户的冬季大衣送去干洗店了。",
+   "same": true
+  },
+  {
+   "id": "bp064",
+   "kind": "same_cross",
+   "a": "The user rarely watches television.",
+   "b": "用户很少看电视。",
+   "same": true
+  },
+  {
+   "id": "bp065",
+   "kind": "same_cross",
+   "a": "The user is left in charge of the neighbours' chickens in July.",
+   "b": "七月份邻居的鸡交给用户照看。",
+   "same": true
+  },
+  {
+   "id": "bp066",
+   "kind": "same_cross",
+   "a": "The user prefers paper maps when hiking.",
+   "b": "徒步时用户更喜欢用纸质地图。",
+   "same": true
+  },
+  {
+   "id": "bp067",
+   "kind": "same_cross",
+   "a": "The user's blood pressure tends to run low.",
+   "b": "用户血压一向偏低。",
+   "same": true
+  },
+  {
+   "id": "bp068",
+   "kind": "same_cross",
+   "a": "The user plays table tennis with a retired judge.",
+   "b": "用户和一位退休法官打乒乓球。",
+   "same": true
+  },
+  {
+   "id": "bp069",
+   "kind": "same_cross",
+   "a": "The user needs a receipt for every work purchase.",
+   "b": "用户工作上的每笔采购都要留收据。",
+   "same": true
+  },
+  {
+   "id": "bp070",
+   "kind": "same_cross",
+   "a": "The user's laptop battery no longer holds a charge.",
+   "b": "用户笔记本电脑的电池已经充不进电了。",
+   "same": true
+  },
+  {
+   "id": "bp071",
+   "kind": "same_cross",
+   "a": "The user avoids driving after dark.",
+   "b": "天黑以后用户尽量不开车。",
+   "same": true
+  },
+  {
+   "id": "bp072",
+   "kind": "same_cross",
+   "a": "The user bakes sourdough every other day.",
+   "b": "用户每隔一天烤一次酸面包。",
+   "same": true
+  },
+  {
+   "id": "bp073",
+   "kind": "diff_negated",
+   "a": "The user enjoys spicy food.",
+   "b": "The user cannot eat anything spicy.",
+   "same": false
+  },
+  {
+   "id": "bp074",
+   "kind": "diff_negated",
+   "a": "The user has renewed the gym membership.",
+   "b": "The user let the gym membership lapse and did not renew it.",
+   "same": false
+  },
+  {
+   "id": "bp075",
+   "kind": "diff_negated",
+   "a": "用户同意邻居砍掉那棵树。",
+   "b": "用户反对邻居砍掉那棵树。",
+   "same": false
+  },
+  {
+   "id": "bp076",
+   "kind": "diff_negated",
+   "a": "用户现在抽烟。",
+   "b": "用户从来不抽烟。",
+   "same": false
+  },
+  {
+   "id": "bp077",
+   "kind": "diff_negated",
+   "a": "The user wants reminders about birthdays.",
+   "b": "用户不希望收到任何生日提醒。",
+   "same": false
+  },
+  {
+   "id": "bp078",
+   "kind": "diff_negated",
+   "a": "The user can swim.",
+   "b": "用户不会游泳。",
+   "same": false
+  },
+  {
+   "id": "bp079",
+   "kind": "diff_negated",
+   "a": "The user is comfortable with heights.",
+   "b": "The user is afraid of heights.",
+   "same": false
+  },
+  {
+   "id": "bp080",
+   "kind": "diff_negated",
+   "a": "用户喜欢开会时开摄像头。",
+   "b": "用户开会时一向关着摄像头。",
+   "same": false
+  },
+  {
+   "id": "bp081",
+   "kind": "diff_negated",
+   "a": "The user eats breakfast every day.",
+   "b": "The user always skips breakfast.",
+   "same": false
+  },
+  {
+   "id": "bp082",
+   "kind": "diff_negated",
+   "a": "用户愿意周末加班。",
+   "b": "用户周末拒绝加班。",
+   "same": false
+  },
+  {
+   "id": "bp083",
+   "kind": "diff_negated",
+   "a": "The user has finished repainting the fence.",
+   "b": "围栏用户还没有重新刷漆。",
+   "same": false
+  },
+  {
+   "id": "bp084",
+   "kind": "diff_negated",
+   "a": "The user trusts online banking.",
+   "b": "The user will not use online banking because they distrust it.",
+   "same": false
+  },
+  {
+   "id": "bp085",
+   "kind": "diff_value",
+   "a": "The user's dentist appointment is on 4 June.",
+   "b": "The user's dentist appointment is on 14 June.",
+   "same": false
+  },
+  {
+   "id": "bp086",
+   "kind": "diff_value",
+   "a": "The user pays 320 dollars a week in rent.",
+   "b": "The user pays 230 dollars a week in rent.",
+   "same": false
+  },
+  {
+   "id": "bp087",
+   "kind": "diff_value",
+   "a": "用户每天跑步三公里。",
+   "b": "用户每天跑步八公里。",
+   "same": false
+  },
+  {
+   "id": "bp088",
+   "kind": "diff_value",
+   "a": "用户的航班早上六点起飞。",
+   "b": "用户的航班晚上六点起飞。",
+   "same": false
+  },
+  {
+   "id": "bp089",
+   "kind": "diff_value",
+   "a": "The user was born in Invercargill.",
+   "b": "The user was born in Palmerston North.",
+   "same": false
+  },
+  {
+   "id": "bp090",
+   "kind": "diff_value",
+   "a": "用户的闹钟定在5:45。",
+   "b": "用户的闹钟定在6:45。",
+   "same": false
+  },
+  {
+   "id": "bp091",
+   "kind": "diff_value",
+   "a": "The user takes 20 mg of the tablet daily.",
+   "b": "用户每天服用这种药40毫克。",
+   "same": false
+  },
+  {
+   "id": "bp092",
+   "kind": "diff_value",
+   "a": "The user has three nephews.",
+   "b": "The user has five nephews.",
+   "same": false
+  },
+  {
+   "id": "bp093",
+   "kind": "diff_value",
+   "a": "用户打算在秋天搬家。",
+   "b": "用户打算在春天搬家。",
+   "same": false
+  },
+  {
+   "id": "bp094",
+   "kind": "diff_value",
+   "a": "The user's workshop is on the second floor.",
+   "b": "The user's workshop is on the ground floor.",
+   "same": false
+  },
+  {
+   "id": "bp095",
+   "kind": "diff_value",
+   "a": "The user sees the physiotherapist every Tuesday.",
+   "b": "用户每周四去看理疗师。",
+   "same": false
+  },
+  {
+   "id": "bp096",
+   "kind": "diff_value",
+   "a": "用户的年度预算是两万元。",
+   "b": "用户的年度预算是十二万元。",
+   "same": false
+  },
+  {
+   "id": "bp097",
+   "kind": "diff_value",
+   "a": "The user's storage unit is number 118.",
+   "b": "用户租的仓储间是181号。",
+   "same": false
+  },
+  {
+   "id": "bp098",
+   "kind": "diff_value",
+   "a": "The user's library books are due on Friday.",
+   "b": "The user's library books are due on Monday.",
+   "same": false
+  },
+  {
+   "id": "bp099",
+   "kind": "diff_value",
+   "a": "用户的孩子身高一米三。",
+   "b": "用户的孩子身高一米五。",
+   "same": false
+  },
+  {
+   "id": "bp100",
+   "kind": "diff_value",
+   "a": "The user drinks two cups of tea a day.",
+   "b": "The user drinks six cups of tea a day.",
+   "same": false
+  },
+  {
+   "id": "bp101",
+   "kind": "diff_value",
+   "a": "用户的签证有效期到2027年。",
+   "b": "用户的签证有效期到2029年。",
+   "same": false
+  },
+  {
+   "id": "bp102",
+   "kind": "diff_value",
+   "a": "The user's conference is being held in Lisbon.",
+   "b": "用户要参加的会议在马德里举行。",
+   "same": false
+  },
+  {
+   "id": "bp103",
+   "kind": "diff_who",
+   "a": "The user manages Priyanka at work.",
+   "b": "Priyanka manages the user at work.",
+   "same": false
+  },
+  {
+   "id": "bp104",
+   "kind": "diff_who",
+   "a": "The user's son is allergic to wasp stings.",
+   "b": "The user's husband is allergic to wasp stings.",
+   "same": false
+  },
+  {
+   "id": "bp105",
+   "kind": "diff_who",
+   "a": "用户借给老周五百元。",
+   "b": "老周借给用户五百元。",
+   "same": false
+  },
+  {
+   "id": "bp106",
+   "kind": "diff_who",
+   "a": "用户的妈妈喜欢跳广场舞。",
+   "b": "用户的婆婆喜欢跳广场舞。",
+   "same": false
+  },
+  {
+   "id": "bp107",
+   "kind": "diff_who",
+   "a": "The user's rabbit needs its nails trimmed.",
+   "b": "The user's parrot needs its nails trimmed.",
+   "same": false
+  },
+  {
+   "id": "bp108",
+   "kind": "diff_who",
+   "a": "The user teaches Hemi to play chess.",
+   "b": "Hemi teaches the user to play chess.",
+   "same": false
+  },
+  {
+   "id": "bp109",
+   "kind": "diff_who",
+   "a": "用户的姐姐下个月结婚。",
+   "b": "用户的同事下个月结婚。",
+   "same": false
+  },
+  {
+   "id": "bp110",
+   "kind": "diff_who",
+   "a": "The user's car needs new tyres.",
+   "b": "用户伴侣的车需要换轮胎。",
+   "same": false
+  },
+  {
+   "id": "bp111",
+   "kind": "diff_who",
+   "a": "The user's grandmother speaks Hakka.",
+   "b": "用户的外公会说客家话。",
+   "same": false
+  },
+  {
+   "id": "bp112",
+   "kind": "diff_who",
+   "a": "The tenant owes the user a month's rent.",
+   "b": "The user owes the landlord a month's rent.",
+   "same": false
+  },
+  {
+   "id": "bp113",
+   "kind": "diff_who",
+   "a": "用户给女儿买了一把小提琴。",
+   "b": "用户给外甥买了一把小提琴。",
+   "same": false
+  },
+  {
+   "id": "bp114",
+   "kind": "diff_who",
+   "a": "The user's father is learning to paint.",
+   "b": "用户的叔叔正在学画画。",
+   "same": false
+  },
+  {
+   "id": "bp115",
+   "kind": "diff_topic",
+   "a": "The user's printer is a Brother laser model.",
+   "b": "The user's printer is kept in the spare bedroom.",
+   "same": false
+  },
+  {
+   "id": "bp116",
+   "kind": "diff_topic",
+   "a": "用户家的猫每天喂两次。",
+   "b": "用户家的猫下周要打疫苗。",
+   "same": false
+  },
+  {
+   "id": "bp117",
+   "kind": "diff_topic",
+   "a": "The user's sister lives in Perth.",
+   "b": "用户的妹妹是一名建筑师。",
+   "same": false
+  },
+  {
+   "id": "bp118",
+   "kind": "diff_topic",
+   "a": "The user likes hiking in the Catlins.",
+   "b": "The user needs new hiking boots.",
+   "same": false
+  },
+  {
+   "id": "bp119",
+   "kind": "diff_topic",
+   "a": "用户的车该做保养了。",
+   "b": "用户给车买了全险。",
+   "same": false
+  },
+  {
+   "id": "bp120",
+   "kind": "diff_topic",
+   "a": "The user's choir rehearses on Monday nights.",
+   "b": "The user sings tenor in the choir.",
+   "same": false
+  },
+  {
+   "id": "bp121",
+   "kind": "diff_topic",
+   "a": "用户喜欢喝乌龙茶。",
+   "b": "用户的茶壶是紫砂的。",
+   "same": false
+  },
+  {
+   "id": "bp122",
+   "kind": "diff_topic",
+   "a": "The user is renovating the kitchen.",
+   "b": "用户装修厨房的预算是八千纽币。",
+   "same": false
+  },
+  {
+   "id": "bp123",
+   "kind": "diff_topic",
+   "a": "The user's flu shot was in April.",
+   "b": "The user faints at the sight of needles.",
+   "same": false
+  },
+  {
+   "id": "bp124",
+   "kind": "diff_topic",
+   "a": "用户在学吉他。",
+   "b": "用户的吉他老师叫马克。",
+   "same": false
+  },
+  {
+   "id": "bp125",
+   "kind": "diff_topic",
+   "a": "The user's garden has a lemon tree.",
+   "b": "The user's garden gets very little sun in winter.",
+   "same": false
+  },
+  {
+   "id": "bp126",
+   "kind": "diff_topic",
+   "a": "用户对尘螨过敏。",
+   "b": "用户每周换一次床单。",
+   "same": false
+  },
+  {
+   "id": "bp127",
+   "kind": "diff_topic",
+   "a": "The user's boss dislikes long meetings.",
+   "b": "The user's boss is on parental leave.",
+   "same": false
+  },
+  {
+   "id": "bp128",
+   "kind": "diff_topic",
+   "a": "用户的护照放在书桌抽屉里。",
+   "b": "用户的护照需要换新照片。",
+   "same": false
+  },
+  {
+   "id": "bp129",
+   "kind": "diff_topic",
+   "a": "The user runs a book club.",
+   "b": "这个月读书会选的是一本科幻小说。",
+   "same": false
+  },
+  {
+   "id": "bp130",
+   "kind": "diff_topic",
+   "a": "The user's daughter wears braces.",
+   "b": "The user's daughter is the goalkeeper for her football team.",
+   "same": false
+  },
+  {
+   "id": "bp131",
+   "kind": "diff_topic",
+   "a": "用户每个月给慈善机构捐款。",
+   "b": "用户在食物银行做志愿者。",
+   "same": false
+  },
+  {
+   "id": "bp132",
+   "kind": "diff_topic",
+   "a": "The user's camera has a scratched lens.",
+   "b": "用户喜欢在清晨拍照。",
+   "same": false
+  },
+  {
+   "id": "bp133",
+   "kind": "diff_topic",
+   "a": "用户的邻居很吵。",
+   "b": "用户的邻居是一位兽医。",
+   "same": false
+  },
+  {
+   "id": "bp134",
+   "kind": "diff_topic",
+   "a": "The user takes the train to Christchurch for work.",
+   "b": "The user gets motion sickness when reading on trains.",
+   "same": false
+  },
+  {
+   "id": "bp135",
+   "kind": "diff_topic",
+   "a": "用户做的果酱很受朋友欢迎。",
+   "b": "用户的果酱锅是铜的。",
+   "same": false
+  },
+  {
+   "id": "bp136",
+   "kind": "diff_topic",
+   "a": "The user's phone screen is cracked.",
+   "b": "用户的手机套餐每月三十纽币。",
+   "same": false
+  },
+  {
+   "id": "bp137",
+   "kind": "diff_topic",
+   "a": "用户打算学陶艺。",
+   "b": "用户去年在陶艺展上买了一个花瓶。",
+   "same": false
+  },
+  {
+   "id": "bp138",
+   "kind": "diff_topic",
+   "a": "The user's chimney was swept in March.",
+   "b": "The user buys firewood from a farm in Mosgiel.",
+   "same": false
+  },
+  {
+   "id": "bp139",
+   "kind": "diff_topic",
+   "a": "用户的膝盖下雨天会疼。",
+   "b": "用户买了一副护膝。",
+   "same": false
+  },
+  {
+   "id": "bp140",
+   "kind": "diff_topic",
+   "a": "The user's wedding ring is being resized.",
+   "b": "The user's wedding was held on a beach.",
+   "same": false
+  },
+  {
+   "id": "bp141",
+   "kind": "diff_topic",
+   "a": "用户家的鱼缸养了六条热带鱼。",
+   "b": "用户的鱼缸过滤器需要清洗。",
+   "same": false
+  },
+  {
+   "id": "bp142",
+   "kind": "diff_topic",
+   "a": "The user's book is due at the publisher in October.",
+   "b": "用户的书是关于本地鸟类的。",
+   "same": false
+  },
+  {
+   "id": "bp143",
+   "kind": "diff_topic",
+   "a": "用户睡前会听播客。",
+   "b": "用户的耳机左边没声音了。",
+   "same": false
+  },
+  {
+   "id": "bp144",
+   "kind": "diff_topic",
+   "a": "The user supports the night market's food stalls.",
+   "b": "The user has a stall at the night market selling candles.",
+   "same": false
+  }
+ ]
+}

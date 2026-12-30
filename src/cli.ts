@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { initNode, launchConfig, type OpenNode, openNode, restoreNode, type ServerCommand, stableRuntime } from './app.ts';
+import { initNode, launchConfig, type OpenNode, openNode, restoreNode, type ServerCommand, stableRuntime, turnOffMeaning, turnOnMeaning } from './app.ts';
 import { BackupError } from './backup.ts';
 import { CertificateError } from './certificate.ts';
 import { planRestore, type RestoreChoices, type RestorePlan } from './restore.ts';
@@ -18,6 +18,8 @@ import type { Action, Grant, Memory } from './model.ts';
 import type { ProposalInput } from './node.ts';
 import { BRIDGE_WARNING, EXPORT_WARNING, GRANT_NOTICE, type GrantInput, MOVED_NOTICE, OwnerError, PRESETS, RECOVERY_NOTICE } from './owner.ts';
 import { protocolSource } from './protocol.ts';
+import type { Meaning } from './meaning/meaning.ts';
+import { installModel, isIntact, MODEL, ModelError, modelDir } from './meaning/model.ts';
 import { NODE_VERSION, serve } from './server.ts';
 import { cleanLabel, cleanText, type Invite, Link, LinkError, pairingNotice, quoted, requestedGrants } from './link/link.ts';
 import { LinkWorker } from './link/worker.ts';
@@ -71,6 +73,14 @@ Memories
   memory confirm <mem-id>
   memory forget <mem-id|category#key> [--yes]
   memory derived                                Memories derived from one you have forgotten
+  memory similar                                Pairs of memories about the same thing (needs "meaning on")
+  memory keep-apart <mem-id> <mem-id>           Keep both of a similar pair, and do not show it again
+
+Search by meaning (off until you turn it on)
+  meaning on [--from DIR] [--yes]               Download the model (or copy it from DIR) and turn it on.
+                                                It runs on this computer; no memory is sent anywhere
+  meaning off [--yes]                           Turn it off, and delete the model and everything made with it
+  meaning status
 
 Export and import
   export --out DIR [--history] [--passphrase-env VAR] [--yes]
@@ -178,6 +188,7 @@ const { values: flags, positionals } = parseArgs({
     keep: { type: 'string', multiple: true },
     'remove-device': { type: 'string', multiple: true },
     'accept-unreadable': { type: 'boolean' },
+    from: { type: 'string' },
   },
 });
 
@@ -344,6 +355,21 @@ function openInBrowser(url: string): void {
   }
 }
 
+/** Works out missing vectors, or waits while another process does. Returns how many are still missing when nothing moves any more. */
+async function workThrough(meaning: Meaning): Promise<number> {
+  let { missing } = meaning.status();
+  // Longer than a process that was stopped in the middle can hold the others off.
+  for (let still = Date.now(); missing > 0 && Date.now() - still < 75_000;) {
+    await meaning.fill();
+    const now = meaning.status();
+    if (!now.on || !await meaning.works()) break;
+    if (now.missing < missing) still = Date.now();
+    missing = now.missing;
+    if (missing > 0) await new Promise((r) => { setTimeout(r, 500); });
+  }
+  return missing;
+}
+
 async function main(): Promise<void> {
   const [cmd, sub, ...rest] = positionals;
   if (flags.version) return out(NODE_VERSION);
@@ -406,6 +432,7 @@ async function main(): Promise<void> {
     const r = restoreNode(home, kind, source, recoveryKey, { ...choices, approved: plan.token, acceptUnreadable, ...(flags['backup-dir'] !== undefined && { backupDir: flags['backup-dir'] }) });
     const agents = r.owner.listAgents();
     const backupDir = r.owner.backupDir();
+    const byMeaning = r.node.meaning?.enabled() === true;
     r.store.close();
     out(`Restored the backup of ${r.header.created_at} into ${home}`);
     out(`${r.summary.memories} memories (all versions and waiting items), ${r.summary.tombstones} tombstones, ${r.summary.grants} grants, ${r.summary.audit} audit entries.`);
@@ -417,6 +444,7 @@ async function main(): Promise<void> {
     if (r.link.reconnected > 0) out(`${r.link.reconnected} paired device(s) restored. They stay paired: each is told about this node the next time the PAI app or "pai-node run" is running.`);
     if (r.link.unpaired > 0) out(`${r.link.unpaired} device(s) will be told to unpair.`);
     if (r.plan.devices.pair_again.length > 0) out(`${r.plan.devices.pair_again.length} device(s) were paired after this backup: pair them again with "pai-node device invite".`);
+    if (byMeaning) out('Search by meaning was on. Its model is not in a backup: until you run "pai-node meaning on" here, search matches words.');
     out(backupDir
       ? `Your recovery key stays the same. Backups of this node go to ${backupDir}.`
       : 'Your recovery key stays the same. Pick a backup folder for this node: pai-node backup set-folder DIR');
@@ -844,11 +872,13 @@ async function main(): Promise<void> {
       case 'queue list': {
         const q = owner.queue();
         out(`Waiting for you: ${q.pending.length}`);
+        const similar = await owner.similarTo(q.pending.map((r) => r.memory));
         for (const r of q.pending) {
           out(describeMemory(r.memory, [`reasons: ${(r.internal.reasons ?? []).join(', ')}`, r.internal.suggested_category ? `suggested category: ${r.internal.suggested_category}` : undefined, r.memory.derived_from?.length ? `says it is derived from: ${r.memory.derived_from.join(', ')}` : undefined].filter(Boolean) as string[]));
           // Looked up now, not when the proposal arrived: this is what approving it would replace.
           const old = owner.wouldReplace(r);
           if (old) out(`    approving it replaces ${old.id}${old.confirmed ? ' (confirmed by you)' : ''}: "${old.content}" · from ${old.source.name}`);
+          for (const m of similar.get(r.memory.id) ?? []) if (m.id !== old?.id) out(`    about the same thing as ${m.id}: "${m.content}" · from ${m.source.name}`);
         }
         out(`\nQuarantined: ${q.quarantined.length}`);
         for (const r of q.quarantined) out(describeMemory(r.memory, [`reasons: ${(r.internal.reasons ?? []).join(', ')}`]));
@@ -950,6 +980,57 @@ async function main(): Promise<void> {
         const derived = owner.derivedFromForgotten();
         if (derived.length === 0) out('No memory is derived from a forgotten one.');
         for (const d of derived) out(`${describeMemory(d.memory)}\n    derived from forgotten: ${d.from.join(', ')}`);
+        break;
+      }
+      case 'memory similar': {
+        if (!n.node.meaning?.enabled()) throw new UsageError('This needs search by meaning: pai-node meaning on');
+        const { missing } = n.node.meaning.status();
+        // Without the model nothing new can be compared. What was worked out before it went missing still can.
+        const works = missing === 0 || await n.node.meaning.works();
+        if (!works) out('The model is missing or damaged. Run "pai-node meaning on" again.');
+        else if (missing > 0) out(`Working through ${missing} memories first, about 0.1 s each. If another PAI process is at it, this waits for it…`);
+        const left = works ? await workThrough(n.node.meaning) : missing;
+        const pairs = await owner.similarPairs();
+        if (left > 0) out(`${left} memories are not worked through yet, and were not compared.`);
+        if (pairs.length === 0) out(left > 0 ? 'No similar memories were found among the others.' : 'No similar memories were found.');
+        else out('These are about the same thing. They may say the same, or contradict each other: forget one with "pai-node memory forget <id>", or keep both with "pai-node memory keep-apart <id> <id>".');
+        for (const { a, b } of pairs) out(`\n${describeMemory(a)}\n${describeMemory(b)}`);
+        break;
+      }
+      case 'memory keep-apart':
+        owner.keepApart(need(rest[0], 'the first memory id'), need(rest[1], 'the second memory id'));
+        out('Both are kept, and not shown as a pair again.');
+        break;
+
+      case 'meaning on': {
+        const meaning = n.node.meaning!;
+        let installed = false;
+        if (!isIntact(home)) {
+          const bytes = MODEL.files.model.bytes + MODEL.files.tokenizer.bytes;
+          out(`Model: ${MODEL.name}, ${MODEL.license} license, ${Math.round(bytes / 1e6)} MB, from ${MODEL.source}`);
+          await confirm(flags.from ? `Copy it from ${resolve(flags.from)} and turn on search by meaning?` : 'Download it and turn on search by meaning? The site sees your IP address and nothing else about you.');
+          installed = await installModel(home, flags.from ? { from: resolve(flags.from) } : {});
+        }
+        turnOnMeaning(n, installed);
+        const { missing } = meaning.status();
+        if (missing > 0) out(`On. Working through ${missing} memories, about 0.1 s each…`);
+        const left = await workThrough(meaning);
+        if (!meaning.enabled()) throw new UsageError('Search by meaning was turned off meanwhile. It is off.');
+        if (left > 0) out(`${left} memories are not worked through yet. "pai-node meaning status" shows when they are.`);
+        out('Search by meaning is on. New memories are worked through while a PAI process runs.');
+        break;
+      }
+      case 'meaning off':
+        await confirm('Turn off search by meaning, and delete the model and every vector?');
+        turnOffMeaning(n);
+        out('Off. Search matches words again.');
+        break;
+      case 'meaning status': {
+        const s = n.node.meaning!.status();
+        const works = s.on && await n.node.meaning!.works();
+        if (!s.on) out('Search by meaning is off. Search matches words.');
+        else if (!works || !isIntact(home)) out(`Search by meaning is on, but the model in ${modelDir(home)} is missing or damaged. Run "pai-node meaning on" again. Until then search ${works ? 'may miss memories' : 'matches words'}.`);
+        else out(`Search by meaning is on, with ${MODEL.name}. ${s.missing === 0 ? 'Every memory is worked through.' : `${s.missing} memories are not worked through yet.`}`);
         break;
       }
 
@@ -1119,7 +1200,7 @@ async function main(): Promise<void> {
 }
 
 main().catch((e: unknown) => {
-  if (e instanceof UsageError || e instanceof LinkError || e instanceof OwnerError || e instanceof ToolError || e instanceof BackupError || e instanceof CertificateError || e instanceof RecoveryKeyError || e instanceof NotInitializedError || e instanceof NodeLockedError) {
+  if (e instanceof UsageError || e instanceof ModelError || e instanceof LinkError || e instanceof OwnerError || e instanceof ToolError || e instanceof BackupError || e instanceof CertificateError || e instanceof RecoveryKeyError || e instanceof NotInitializedError || e instanceof NodeLockedError) {
     err(e.message);
   } else if ((e as NodeJS.ErrnoException | null)?.code === 'EADDRINUSE') {
     err('That port is already in use. Choose another with --port, or leave --port out and a free one is chosen.');

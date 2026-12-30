@@ -50,7 +50,7 @@ writeFileSync(join(build, MARKER), 'Made by desktop/scripts/package.mjs. The scr
 cpSync(join(desktop, 'main.mjs'), join(staged, 'main.mjs'));
 cpSync(join(desktop, 'mark.mjs'), join(staged, 'mark.mjs'));
 writeFileSync(join(staged, 'package.json'), JSON.stringify({ name: self.name, productName: self.productName, version: node.version, description: self.description, license: self.license, type: 'module', main: 'main.mjs' }, null, 2) + '\n');
-for (const name of ['dist', 'ui', 'protocol', 'package.json', 'package-lock.json', 'LICENSE']) cpSync(join(nodeRepo, name), join(staged, 'node', name), { recursive: true });
+for (const name of ['dist', 'ui', 'protocol', 'package.json', 'package-lock.json', 'LICENSE', 'THIRD-PARTY.md']) cpSync(join(nodeRepo, name), join(staged, 'node', name), { recursive: true });
 // "private" only keeps the package off npm until its release: the app is the same with and without it,
 // so it is left out, and a build made before that line is removed is the build of the release.
 {

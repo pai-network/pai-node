@@ -6,7 +6,7 @@
 // XChaCha20-Poly1305 sealed blobs, each bound to its table and row id.
 import { chmodSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import { b64u, blake2b, type DerivedKeys, open, seal } from './crypto.ts';
+import { b64u, blake2b, type DerivedKeys, open, openBytes, seal, sealBytes } from './crypto.ts';
 import type { AuditEntry, ForgetRequest, Grant, MemoryInternal, MemoryRecord, Principal, Status, Tombstone, Memory } from './model.ts';
 import { slotName, timestamp } from './model.ts';
 
@@ -74,6 +74,18 @@ CREATE TABLE IF NOT EXISTS link_outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, in
 -- last_sent_ms: when the result was last queued as a downlink message (0: never under the current node keys).
 CREATE TABLE IF NOT EXISTS link_results (device TEXT NOT NULL, ref TEXT NOT NULL, at_ms INTEGER NOT NULL, sealed BLOB NOT NULL, keep_until_ms INTEGER NOT NULL DEFAULT 0, last_sent_ms INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (device, ref));
 CREATE TABLE IF NOT EXISTS link_buffer (device TEXT NOT NULL, seq INTEGER NOT NULL, received_ms INTEGER NOT NULL, sealed BLOB NOT NULL, PRIMARY KEY (device, seq));
+-- Search by meaning: one sealed vector per accepted memory. A vector can be turned back into text, so it
+-- counts as the memory (spec 3.5). The triggers are what ties it to the memory: whatever rewrites or
+-- deletes a memory's row, in any process and in any version of this program, deletes its vector in the
+-- same transaction. \`model\` names the model, never the content.
+CREATE TABLE IF NOT EXISTS vectors (memory_id TEXT NOT NULL, model TEXT NOT NULL, sealed BLOB NOT NULL, PRIMARY KEY (memory_id, model));
+CREATE TRIGGER IF NOT EXISTS vectors_follow_insert AFTER INSERT ON memories BEGIN DELETE FROM vectors WHERE memory_id = NEW.id; END;
+CREATE TRIGGER IF NOT EXISTS vectors_follow_update AFTER UPDATE ON memories BEGIN DELETE FROM vectors WHERE memory_id = OLD.id; END;
+CREATE TRIGGER IF NOT EXISTS vectors_follow_delete AFTER DELETE ON memories BEGIN DELETE FROM vectors WHERE memory_id = OLD.id; END;
+-- Pairs of memories the owner was shown as near-duplicates and keeps apart. Ids only.
+CREATE TABLE IF NOT EXISTS kept_apart (a TEXT NOT NULL, b TEXT NOT NULL, PRIMARY KEY (a, b));
+CREATE TRIGGER IF NOT EXISTS kept_apart_follows AFTER UPDATE OF status ON memories WHEN NEW.status <> 'accepted' BEGIN DELETE FROM kept_apart WHERE a = OLD.id OR b = OLD.id; END;
+CREATE TRIGGER IF NOT EXISTS kept_apart_follows_delete AFTER DELETE ON memories BEGIN DELETE FROM kept_apart WHERE a = OLD.id OR b = OLD.id; END;
 `;
 
 interface MemoryRow {
@@ -114,6 +126,14 @@ export class TamperedError extends Error {
   }
 }
 
+/** Of the rows of `memories`: accepted, and without a vector of the model that is asked for. */
+const NO_VECTOR = "status = 'accepted' AND NOT EXISTS (SELECT 1 FROM vectors v WHERE v.memory_id = memories.id AND v.model = ?)";
+
+/** One name for a pair of memories, whichever comes first. */
+export function pairKey(x: string, y: string): string {
+  return x < y ? `${x} ${y}` : `${y} ${x}`;
+}
+
 /** How long a statement waits for another process's lock on the database file. */
 const BUSY_TIMEOUT_MS = 5000;
 
@@ -121,8 +141,9 @@ function sleep(ms: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
-/** Every table and index the DDL creates. */
-const DDL_NAMES = [...DDL.matchAll(/CREATE (?:TABLE|INDEX|UNIQUE INDEX) IF NOT EXISTS (\w+)/g)].map((m) => m[1]);
+/** Every table, index and trigger the DDL creates. */
+const DDL_NAMES = [...DDL.matchAll(/CREATE (?:TABLE|INDEX|UNIQUE INDEX|TRIGGER) IF NOT EXISTS (\w+)/g)].map((m) => m[1]);
+const DDL_TRIGGERS = [...DDL.matchAll(/CREATE TRIGGER IF NOT EXISTS (\w+)/g)].map((m) => m[1]);
 
 /**
  * Runs fn, and runs it again while SQLite answers that another process holds the file (SQLITE_BUSY
@@ -163,7 +184,13 @@ export class Store {
     let check = whenNotBusy(() => this.complete());
     // Otherwise one transaction, so that of the processes that find a new file only one creates its contents and the others see them whole.
     check ??= whenNotBusy(() => this.tx(() => {
+      const had = this.names();
       this.db.exec(DDL);
+      // Without the triggers nothing deleted the vector of a memory that was forgotten or changed since, or the pair it was in.
+      if (had.has('vectors') && !DDL_TRIGGERS.every((name) => had.has(name))) {
+        this.clearVectors();
+        this.db.exec("DELETE FROM kept_apart WHERE (SELECT COUNT(*) FROM memories WHERE id IN (a, b) AND status = 'accepted') < 2");
+      }
       this.addResultColumns();
       const found = this.db.prepare('SELECT value FROM meta WHERE key = ?').get('key_check') as { value: Uint8Array } | undefined;
       if (!found) this.db.prepare('INSERT INTO meta (key, value) VALUES (?, ?)').run('key_check', seal(keys.record, 'meta:key_check', { schema: SCHEMA_VERSION }));
@@ -182,9 +209,14 @@ export class Store {
     this.strict = true;
   }
 
-  /** The key check of a store that has every table, index and column this version needs; undefined if anything is missing. */
+  /** The tables, indexes and triggers the file has. */
+  private names(): Set<string> {
+    return new Set((this.db.prepare('SELECT name FROM sqlite_master').all() as { name: string }[]).map((r) => r.name));
+  }
+
+  /** The key check of a store that has every table, index, trigger and column this version needs; undefined if anything is missing. */
   private complete(): { value: Uint8Array } | undefined {
-    const have = new Set((this.db.prepare('SELECT name FROM sqlite_master').all() as { name: string }[]).map((r) => r.name));
+    const have = this.names();
     if (!DDL_NAMES.every((name) => have.has(name))) return undefined;
     const columns = (this.db.prepare('PRAGMA table_info(link_results)').all() as { name: string }[]).map((c) => c.name);
     if (!columns.includes('keep_until_ms') || !columns.includes('last_sent_ms')) return undefined;
@@ -629,10 +661,11 @@ export class Store {
     this.tx(() => {
       this.db.prepare('UPDATE memories SET status = ?, source_id = NULL, slot_idx = NULL, updated_at_ms = ?, sealed = ?, lineage = ? WHERE id = ?')
         .run('forgotten', Date.parse(t.updated_at), seal(this.keys.record, `memories:${t.id}`, { tombstone: t, lineage }), lineage, t.id);
-      // Everything computed from the erased fields goes too (spec 3.5, step 2). This store keeps no search
-      // index, embedding or summary: search reads the sealed records. What it does keep is the slot index
-      // (cleared above) and, per device, a keyed fingerprint of the memory as it was sent. The row stays
-      // until the device has been told to delete; the fingerprint is erased now.
+      // Everything computed from the erased fields goes too (spec 3.5, step 2). The store keeps no word
+      // index and no summary. What it does keep is the slot index (cleared above); the vector of search by
+      // meaning (deleted by the trigger on this very update); and, per device, a keyed fingerprint of the
+      // memory as it was sent. That row stays until the device has been told to delete; the fingerprint is
+      // erased now.
       this.db.prepare("UPDATE link_sent SET stamp = '' WHERE memory_id = ?").run(t.id);
       this.erasedInTx = true;
       // A forgotten memory must be gone from the newest backup soon (spec 10.3).
@@ -702,6 +735,78 @@ export class Store {
   /** Ids of pending or quarantined proposals not touched since the cutoff. */
   staleProposalIds(cutoffMs: number): string[] {
     return (this.db.prepare("SELECT id FROM memories WHERE status IN ('pending', 'quarantined') AND updated_at_ms < ?").all(cutoffMs) as { id: string }[]).map((r) => r.id);
+  }
+
+  // ---- vectors of search by meaning ----------------------------------------
+
+  /**
+   * Accepted memories that have no vector of this model yet, newest first, or of `ids` those that have none.
+   * `seen` names the state of the record that was read.
+   */
+  withoutVector(model: string, limit: number, ids?: string[]): { memory: Memory; seen: Uint8Array }[] {
+    const among = ids ? 'AND id IN (SELECT value FROM json_each(?))' : '';
+    const rows = this.db.prepare(`SELECT ${MEMORY_COLUMNS} FROM memories WHERE ${NO_VECTOR} ${among} ORDER BY rowid DESC LIMIT ?`)
+      .all(model, ...(ids ? [JSON.stringify(ids)] : []), limit) as unknown as MemoryRow[];
+    return rows.flatMap((r) => { const s = this.fromRow(r); return s.kind === 'memory' ? [{ memory: s.memory, seen: r.sealed }] : []; });
+  }
+
+  /** How many memories are accepted, and how many of them have no vector of this model yet. */
+  countVectors(model: string): { accepted: number; missing: number } {
+    const accepted = (this.db.prepare("SELECT COUNT(*) AS n FROM memories WHERE status = 'accepted'").get() as { n: number }).n;
+    return { accepted, missing: (this.db.prepare(`SELECT COUNT(*) AS n FROM memories WHERE ${NO_VECTOR}`).get(model) as { n: number }).n };
+  }
+
+  /**
+   * Stores the vector of a memory, if the memory is still what it was when its text was read. Working
+   * out a vector takes a moment, and another process may forget or change the memory meanwhile: its
+   * vector must not come in after it. Every write seals the record anew, so an equal \`sealed\` column
+   * means an unchanged record. Returns false if there was nothing to store it for.
+   */
+  putVector(id: string, seen: Uint8Array, model: string, vector: Int8Array): boolean {
+    const sealed = sealBytes(this.keys.meaning, `vectors:${model}:${id}`, new Uint8Array(vector.buffer, vector.byteOffset, vector.byteLength));
+    return this.db.prepare(
+      `INSERT INTO vectors (memory_id, model, sealed) SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM memories WHERE id = ? AND status = 'accepted' AND sealed = ?)
+       ON CONFLICT (memory_id, model) DO UPDATE SET sealed = excluded.sealed`,
+    ).run(id, model, sealed, id, seen).changes > 0;
+  }
+
+  /**
+   * The vectors of these memories under this model. Only theirs are read. One that does not open (it was
+   * moved to another row, or edited) is dropped, and worked out again later.
+   */
+  vectorsOf(ids: ReadonlySet<string>, model: string): Map<string, Int8Array> {
+    const out = new Map<string, Int8Array>();
+    const broken: string[] = [];
+    const rows = this.db.prepare('SELECT memory_id, sealed FROM vectors WHERE model = ? AND memory_id IN (SELECT value FROM json_each(?))');
+    for (const row of rows.iterate(model, JSON.stringify([...ids])) as Iterable<{ memory_id: string; sealed: Uint8Array }>) {
+      try {
+        const bytes = openBytes(this.keys.meaning, `vectors:${model}:${row.memory_id}`, row.sealed);
+        out.set(row.memory_id, new Int8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength));
+      } catch {
+        broken.push(row.memory_id);
+      }
+    }
+    for (const id of broken) try { this.db.prepare('DELETE FROM vectors WHERE memory_id = ? AND model = ?').run(id, model); } catch { /* the store is busy: the next search drops it */ }
+    return out;
+  }
+
+  /** Deletes every vector, physically like a forgotten memory. */
+  clearVectors(): void {
+    this.tx(() => {
+      this.db.exec('DELETE FROM vectors');
+      this.erasedInTx = true;
+    });
+  }
+
+  /** Remembers that the owner keeps two similar memories apart. */
+  keepApart(x: string, y: string): void {
+    const [a, b] = pairKey(x, y).split(' ');
+    this.db.prepare("INSERT OR IGNORE INTO kept_apart (a, b) SELECT ?, ? WHERE (SELECT COUNT(*) FROM memories WHERE id IN (?, ?) AND status = 'accepted') = 2").run(a, b, a, b);
+  }
+
+  /** The pairs kept apart, as `pairKey` names them. */
+  keptApart(): Set<string> {
+    return new Set((this.db.prepare('SELECT a, b FROM kept_apart').all() as { a: string; b: string }[]).map((r) => pairKey(r.a, r.b)));
   }
 
   // ---- forget requests and the bulk limit ---------------------------------

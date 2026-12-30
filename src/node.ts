@@ -10,6 +10,7 @@ import {
   type AgentView, agentView, type AuditEntry, canonical, type ForgetReason, isExpired, type Memory, type MemoryRecord,
   type Principal, type ProposeReason, slotName, type Source, timestamp, tombstoneOf,
 } from './model.ts';
+import type { Meaning, Steps } from './meaning/meaning.ts';
 import { NOTICE, taxonomyFile, TOOL_NAMES, type ToolDefinition, toolDefinitions, type ToolName } from './protocol.ts';
 import { MAX_VALUE_DEPTH, type RiskReason, riskReasons, valueDepth } from './risk.ts';
 import type { Store } from './store.ts';
@@ -231,7 +232,7 @@ function parseSlot(slot: string): { category: string; key: string } {
 
 // ---- search ranking (spec 5.4: ranking is up to the node) -------------------
 
-function tokens(text: string): Map<string, number> {
+export function tokens(text: string): Map<string, number> {
   const out = new Map<string, number>();
   for (const m of text.toLowerCase().matchAll(/\p{Script=Han}+|[\p{L}\p{N}]+/gu)) {
     const run = m[0];
@@ -246,7 +247,7 @@ function tokens(text: string): Map<string, number> {
   return out;
 }
 
-function scoreMemory(query: string, queryTokens: Map<string, number>, m: Memory): number {
+export function scoreMemory(query: string, queryTokens: Map<string, number>, m: Memory): number {
   const haystack = [m.content, m.category.replace(/[._]/g, ' '), m.key?.replace(/_/g, ' ') ?? '', m.value ? JSON.stringify(m.value) : ''].join(' ');
   const doc = tokens(haystack);
   let total = 0;
@@ -268,6 +269,15 @@ function scoreMemory(query: string, queryTokens: Map<string, number>, m: Memory)
   return Math.round(Math.min(1, score) * 1000) / 1000;
 }
 
+/** Search without a model: the memories that share words with the query, best first. */
+function matchWords(query: string, readable: Memory[]): { score: number; m: Memory }[] {
+  const queryTokens = tokens(query);
+  return readable
+    .map((m) => ({ score: scoreMemory(query, queryTokens, m), m }))
+    .filter((h) => h.score > 0)
+    .sort((a, b) => b.score - a.score || Date.parse(b.m.updated_at) - Date.parse(a.m.updated_at) || (a.m.id < b.m.id ? -1 : 1));
+}
+
 // -----------------------------------------------------------------------------
 
 /** What an agent is told by a node that has been replaced (spec 10.3). No memory is read or written. */
@@ -275,11 +285,14 @@ export const STOPPED_MESSAGE = 'The user\'s PAI has moved to another machine, an
 
 export class PaiNode {
   readonly store: Store;
+  /** Search by meaning and near-duplicates, if this node has them. Off until the owner turns it on. */
+  readonly meaning: Meaning | undefined;
   private readonly clock: () => number;
   private readonly ratePerMinute: number;
 
-  constructor(store: Store, opts: { now?: () => number; ratePerMinute?: number } = {}) {
+  constructor(store: Store, opts: { now?: () => number; ratePerMinute?: number; meaning?: Meaning } = {}) {
     this.store = store;
+    this.meaning = opts.meaning;
     this.clock = opts.now ?? Date.now;
     this.ratePerMinute = opts.ratePerMinute ?? store.getSetting<number>('rate_per_minute') ?? LIMITS.defaultRatePerMinute;
   }
@@ -325,8 +338,33 @@ export class PaiNode {
    * Runs one tool call for a credential. Returns the structured result or
    * throws ToolError (spec 5.2.6). Every call is recorded in the audit log,
    * without memory content (spec 6.7).
+   *
+   * A search by meaning runs the model on this thread. `answerTool` does not.
    */
   callTool(principal: Principal | null, name: string, rawArgs: unknown, opts: CallOptions = {}): Record<string, unknown> | AskOwner {
+    const again = (): Principal | null => {
+      const known = principal && this.store.getPrincipal(principal.id);
+      return known && (known.has_key || !principal.has_key) ? known : null;
+    };
+    const steps = this.toolSteps(principal, name, rawArgs, opts, again);
+    let at = steps.next();
+    while (!at.done) at = steps.next(this.meaning?.workHere(at.value));
+    return at.value;
+  }
+
+  /**
+   * As callTool, for a server: while the model works on its own thread, this
+   * one answers other calls. `caller` looks the credential up, and is asked
+   * again after each wait: meanwhile the owner can have replaced the key.
+   */
+  async answerTool(caller: () => Principal | null, name: string, rawArgs: unknown, opts: CallOptions = {}): Promise<Record<string, unknown> | AskOwner> {
+    const steps = this.toolSteps(caller(), name, rawArgs, opts, caller);
+    let at = steps.next();
+    while (!at.done) at = steps.next(await this.meaning?.work(at.value));
+    return at.value;
+  }
+
+  private *toolSteps(principal: Principal | null, name: string, rawArgs: unknown, opts: CallOptions, again: () => Principal | null): Steps<Record<string, unknown> | AskOwner> {
     // The owner's settings are read as they are now, not as they were when the caller looked the principal up:
     // a transport that keeps the principal for a whole connection must not keep asking after "always ask" was set.
     if (principal) principal = this.store.getPrincipal(principal.id) ?? principal;
@@ -362,7 +400,7 @@ export class PaiNode {
           break;
         }
         case 'memory_search': {
-          const r = this.search(access, args as { query: string; categories?: string[]; limit?: number; since?: string });
+          const r = yield* this.search(principal, again, access, args as { query: string; categories?: string[]; limit?: number; since?: string });
           ids.push(...r.items.map((h) => h.memory.id));
           result = r;
           break;
@@ -652,8 +690,25 @@ export class PaiNode {
     return { notice: NOTICE, summary, items: picked.map((m) => this.view(m)), more: pool.length > picked.length || inSummary < picked.length };
   }
 
-  search(access: Access, args: { query: string; categories?: string[]; limit?: number; since?: string }): { notice: string; items: { score: number; memory: AgentView }[]; more: boolean } {
+  private *search(principal: Principal | null, again: () => Principal | null, access: Access, args: { query: string; categories?: string[]; limit?: number; since?: string }): Steps<{ notice: string; items: { score: number; memory: AgentView }[]; more: boolean }> {
     const limit = args.limit ?? 10;
+    // Whatever refuses the call refuses it before the model hears of it.
+    this.searchScope(access, args);
+    // The access rules come first: only what this caller may read is ever scored, by words or by meaning. They are
+    // looked up for each read, because a wait for the model lies before it: meanwhile the owner can have taken a
+    // grant away or replaced the key, and another node can have replaced this one.
+    const read = (): Memory[] => {
+      if (this.stopped()) throw new ToolError({ code: 'internal', message: STOPPED_MESSAGE });
+      const now = this.accessFor(again());
+      if (!now.listedTools().includes('memory_search')) throw this.notListed('memory_search', principal);
+      return this.readable(now).filter(this.searchScope(now, args));
+    };
+    const hits = (this.meaning && (yield* this.meaning.rank(args.query, read))) ?? matchWords(args.query, read());
+    return { notice: NOTICE, items: hits.slice(0, limit).map((h) => ({ score: h.score, memory: this.view(h.m) })), more: hits.length > limit };
+  }
+
+  /** Which of the readable memories a search covers. Throws if its arguments name nothing the caller may read. */
+  private searchScope(access: Access, args: { categories?: string[]; since?: string }): (m: Memory) => boolean {
     let inScope: (m: Memory) => boolean;
     if (args.categories) {
       // Filters never widen access; filters outside the caller's grants are ignored (spec 5.4).
@@ -669,13 +724,7 @@ export class PaiNode {
     }
     readableTime('since', args.since);
     const sinceMs = args.since !== undefined ? Date.parse(args.since) : undefined;
-    const queryTokens = tokens(args.query);
-    const hits = this.readable(access)
-      .filter((m) => inScope(m) && (sinceMs === undefined || Date.parse(m.updated_at) > sinceMs))
-      .map((m) => ({ score: scoreMemory(args.query, queryTokens, m), m }))
-      .filter((h) => h.score > 0)
-      .sort((a, b) => b.score - a.score || Date.parse(b.m.updated_at) - Date.parse(a.m.updated_at) || (a.m.id < b.m.id ? -1 : 1));
-    return { notice: NOTICE, items: hits.slice(0, limit).map((h) => ({ score: h.score, memory: this.view(h.m) })), more: hits.length > limit };
+    return (m) => inScope(m) && (sinceMs === undefined || Date.parse(m.updated_at) > sinceMs);
   }
 
   get(access: Access, args: { id?: string; slot?: string }): { notice: string; memory: AgentView } | { notice: string; proposal: { id: string; status: 'pending' | 'quarantined'; reasons: ProposeReason[] } } {

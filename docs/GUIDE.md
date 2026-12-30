@@ -348,12 +348,32 @@ Open the Memories page.
 - **Details**: click a memory to see its category, sensitivity, source, times, structured value and history.
 - **Mark as confirmed**: tells the node this one is right. An assistant then cannot replace it without asking you. The mark does not cover forgetting: the assistant that wrote the memory, or one you allowed to forget in that category, can still remove it.
 - **Forget**: erases the memory and its whole history. **This cannot be undone.** The node keeps only a marker without content (the protocol uses it to tell paired devices to delete their copy). If devices hold a copy, the page says "Forgotten. Removing it from 2 device(s)."; the Devices page shows, for each device, how many deletions it has not confirmed yet. The same fact can be saved again later, as a new memory. The bottom of the page says how many have been forgotten.
+- **Similar memories**: the pairs that are about the same thing. This needs search by meaning, [below](#search-by-meaning).
 - **Derived from something you forgot**: a memory can say that it was inferred from another one. Forgetting the first does not forget the second. When there are such memories, a card with this title lists them at the top of the page. Open one to forget it too.
 - **Add a memory**: write one yourself.
   - "What to remember": one fact as a sentence, such as "The user prefers short answers."
   - "Category": from the table below, such as `preference.food`.
   - "Key" (optional): a name for a fact that has one value at a time, such as `reply_length`. A new value under the same category and key replaces the old one.
   - What you write passes the risk rules too; if it is held, you are asked whether to save it anyway.
+
+### Search by meaning
+
+Without it, an assistant finds a memory by the words in it: "coffee" does not find "espresso", and an English question does not find a memory written in Chinese. With it, assistants find a memory by what it means. It is off until you turn it on. It is not in version 0.1.0; it comes with the one after.
+
+**Turn it on.** On the Memories page, in the card "Search by meaning", click "Turn on…". (The card appears once you have a memory.) The page shows the model's name, size (about 164 MB), license and source, and downloads it only after your yes. The site it comes from sees your IP address, and nothing else about you. If you already have the model's two files, open "I already have the model's files" and give the folder; nothing is downloaded then.
+
+- The model runs on this computer. No memory and no question leaves it for this.
+- Afterwards the node works through the memories you have, one to two minutes for 1,000 of them. Until most are done, assistants find a memory by its words.
+- It was tested in English and Chinese.
+- The search box on the Memories page still looks for the words you type.
+
+**Similar memories.** While it is on, the card has the button "Similar memories". Each pair on that page is about the same thing. The two may say the same, or contradict each other, or one is out of date: the node cannot tell, so it changes nothing by itself. "Forget this one" erases one of them. "Keep both" leaves them, and the pair is not shown again. To replace both with a better sentence, add that as a new memory and forget the two.
+
+A note, "You already have a memory about the same thing", appears on the Review page and when you check an import. No assistant is told.
+
+**Turn it off.** "Turn off" deletes the model and everything it worked out from your memories. The memories stay.
+
+Command line: `meaning on`, `meaning off`, `meaning status`, `memory similar`, `memory keep-apart`. `queue list` shows the note too.
 
 ### Categories
 
@@ -445,10 +465,11 @@ You need two things: **the folder with your backups** and **the recovery key**.
    - **Check these devices.** A device whose keys differ from one backup to another. Make sure it is yours.
    - Changes you made after the newest backup was written are in no backup. If you forgot something in that time, forget it again afterwards.
 6. Click "Restore". If the backups in the folder changed while you were reading, nothing is restored and the page asks you to look at the plan again.
-7. Three things remain:
+7. These things remain:
    - **Give each assistant a new key.** Assistants and grants come back, but a backup holds no keys. On the Assistants page click "New key" for each and paste the new configuration into that client.
    - **Pick a backup folder.** That setting belongs to each computer. If the old computer may still be running, pick the folder it used: the old node stops by itself when it sees this computer's first backup there.
    - **Pair again** any device listed under "Paired after this backup".
+   - **Get the model again**, if search by meaning was on. The model is not in a backup. On the Memories page click "Get the model again…"; until then assistants find a memory by its words.
 
 Your recovery key stays the same. Paired devices follow the new computer by themselves ([section 17](#17-devices-ai-hardware-and-maker-clouds-for-testing)).
 
@@ -595,6 +616,12 @@ The backup folder holds a backup from a newer node of yours, so this node has st
 **My computer was stolen.**
 Restore on another computer and tick "The old computer was stolen" ([section 11](#11-a-new-or-lost-computer-restore)).
 
+**The Memories page says "Model missing".**
+Search by meaning is on, but its model is not on this computer or its file is damaged. This is normal after a restore. Click "Get the model again…". Nothing is lost: until then assistants find a memory by its words.
+
+**The model could not be downloaded.**
+The page says why. Nothing was changed, so you can simply try again. If this computer cannot reach the site, download `onnx/model.onnx` and `tokenizer.json` on another one, from the address shown as "Source". Put both into one folder, copy it over, open "I already have the model's files" and give that folder. The node checks them, so a wrong or damaged file is refused.
+
 **A backup failed.**
 Most likely the backup folder is missing or cannot be written to (an external disk that is not plugged in, for example). Save the folder again on the Backups page, or click "Back up now" to see the error. The node tries again by itself once a minute.
 
@@ -622,7 +649,7 @@ Quit the app and every AI client, and delete the node's folder (`~/.pai-node` by
 - **Export, and importing a PAI export, in the interface**: command line only. The same goes for replacing the node's own keys.
 - **Replacing the recovery key**: not possible; the protocol does not define it yet either.
 - **Importing an assistant's chat history**: only memory lists can be imported (section 12), not conversations. Categories are suggested by word rules, not by a model, so check them.
-- **Search by meaning**: search matches words, not paraphrases.
+- **Merging similar memories in one step**: the node shows you the pairs ([section 8](#search-by-meaning)); you write the better sentence and forget the two yourself.
 
 ---
 
@@ -651,6 +678,8 @@ Every command starts with `node dist/cli.js` (left out below). The full list: `n
 | Add a memory | `memory add --category CATEGORY --content "TEXT" [--key KEY]` |
 | Confirm / forget | `memory confirm ID`, `memory forget ID` |
 | Memories derived from one you forgot | `memory derived` |
+| Search by meaning | `meaning on [--from DIR]`, `meaning off`, `meaning status` |
+| Similar memories: list / keep both | `memory similar`, `memory keep-apart ID ID` |
 | Backups | `backup set-folder DIR`, `backup now`, `backup list` |
 | Check the recovery key | `recovery verify` |
 | Restore | `restore BACKUP-FOLDER --home NEW-HOME` (options in [section 11](#11-a-new-or-lost-computer-restore)) |

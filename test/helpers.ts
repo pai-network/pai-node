@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
-import { deriveKeys, randomBytes } from '../src/crypto.ts';
+import { type DerivedKeys, deriveKeys, randomBytes } from '../src/crypto.ts';
 import { ToolError, type ToolErrorBody } from '../src/errors.ts';
+import type { Embedder } from '../src/meaning/embedder.ts';
+import { Meaning } from '../src/meaning/meaning.ts';
 import type { Principal } from '../src/model.ts';
 import { AskOwner, type OwnerAnswer, PaiNode } from '../src/node.ts';
 import { type GrantInput, Owner } from '../src/owner.ts';
@@ -39,10 +41,12 @@ export const MINUTE = 60 * 1000;
 export const HOUR = 60 * MINUTE;
 export const DAY = 24 * HOUR;
 
-export function makeNode(opts: { path?: string; ratePerMinute?: number } = {}): TestNode {
-  const store = new Store(opts.path ?? ':memory:', deriveKeys(randomBytes(32)));
+export function makeNode(opts: { path?: string; keys?: DerivedKeys; ratePerMinute?: number; embedder?: Embedder } = {}): TestNode {
+  const store = new Store(opts.path ?? ':memory:', opts.keys ?? deriveKeys(randomBytes(32)));
   let clock = T0;
-  const node = new PaiNode(store, { now: () => clock, ratePerMinute: opts.ratePerMinute ?? 1_000_000 });
+  const { embedder } = opts;
+  const meaning = embedder && new Meaning(store, embedder.id, () => embedder);
+  const node = new PaiNode(store, { now: () => clock, ratePerMinute: opts.ratePerMinute ?? 1_000_000, ...(meaning && { meaning }) });
   const owner = new Owner(node);
   const run = (who: { key: string } | null, tool: string, args?: unknown) => node.callTool(node.authenticate(who?.key), tool, args ?? {});
   return {

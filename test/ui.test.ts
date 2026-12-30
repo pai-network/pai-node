@@ -1,15 +1,19 @@
 // The owner's interface in a browser: who may reach it, and that its API does the owner's tasks.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync } from 'node:fs';
-import { request } from 'node:http';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { createServer, request } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
+import type { Worker } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
-import { launchConfig, openNode } from '../src/app.ts';
+import { initNode, launchConfig, openNode } from '../src/app.ts';
 import { DEFAULT_RELAY, DEFAULT_RELAY_LIVE } from '../src/certificate.ts';
+import { type ModelSpec, modelDir } from '../src/meaning/model.ts';
 import { type RunningUi, startUi } from '../src/ui.ts';
+import { writeSmallModel } from './fixtures/small-model.ts';
 
 const CLI = fileURLToPath(new URL('../src/cli.ts', import.meta.url));
 const running: RunningUi[] = [];
@@ -599,5 +603,222 @@ describe('pai-node ui', () => {
       child.kill('SIGTERM');
       await exited;
     }
+  });
+});
+
+describe('the interface: search by meaning', () => {
+  const files = join(mkdtempSync(join(tmpdir(), 'pai-ui-model-')), 'files');
+  mkdirSync(files);
+  const small = writeSmallModel(files);
+  after(() => rmSync(files, { recursive: true, force: true }));
+
+  async function withModel(model: ModelSpec): Promise<{ home: string; get: (path: string) => Promise<any>; post: (path: string, body?: unknown) => Promise<any>; refused: (path: string, body?: unknown) => Promise<Answer>; ui: RunningUi }> {
+    const home = tempHome();
+    const ui = await startUi({ home, port: 0, env: { ...OFFLINE, PATH: '' }, serverCommand: { command: 'node', args: ['cli.js', 'serve'] }, version: 'test', model });
+    running.push(ui);
+    const c = client(ui);
+    await c.post('/api/setup', { key_store: 'file' });
+    return { ...c, home, ui };
+  }
+  /** Asks for the state until it is as wanted. */
+  async function until(get: (path: string) => Promise<any>, what: string, is: (s: any) => boolean): Promise<any> {
+    for (let i = 0; i < 400; i++) {
+      const s = await get('/api/meaning');
+      if (is(s)) return s;
+      await new Promise((r) => { setTimeout(r, 25); });
+    }
+    return assert.fail(`waited for: ${what}`);
+  }
+  const add = async (post: (path: string, body?: unknown) => Promise<any>, content: string, category = 'preference.food'): Promise<string> => (await post('/api/memories/add', { category, content })).id;
+
+  it('is off at first, is turned on from a folder, works through the memories, and is turned off again', async () => {
+    const { home, get, post } = await withModel(small);
+    const [a, b] = [await add(post, 'The user drinks coffee.'), await add(post, 'The user drinks coffee .')];
+    await add(post, 'The user has a dog called Biscuit.', 'preference.home');
+    const off = await get('/api/meaning');
+    assert.deepEqual([off.on, off.ready, off.installing, off.problem, off.accepted, off.missing], [false, false, null, null, 3, 3]);
+    assert.deepEqual(off.model, { name: small.name, license: small.license, source: small.source, bytes: small.files.model.bytes + small.files.tokenizer.bytes });
+    assert.deepEqual((await get('/api/similar')).pairs, []);
+
+    const started = await post('/api/meaning/on', { from: files });
+    assert.equal(started.on, false, 'only when the model is there');
+    assert.equal(started.installing.copying, true);
+    const on = await until(get, 'every memory worked through', (s) => s.on && s.missing === 0);
+    assert.deepEqual([on.ready, on.installing, on.problem], [true, null, null]);
+
+    const similar = await get('/api/similar');
+    assert.deepEqual([similar.on, similar.missing, similar.pairs.map((p: any) => [p.a.id, p.b.id].sort())], [true, 0, [[a, b].sort()]]);
+    await post('/api/similar/keep', { a, b });
+    assert.deepEqual((await get('/api/similar')).pairs, []);
+
+    assert.equal((await post('/api/meaning/off')).on, false);
+    assert.equal(existsSync(modelDir(home, small)), false);
+    const actions = (await get('/api/audit')).entries.map((e: any) => e.action);
+    assert.deepEqual(actions.filter((x: string) => x.includes('meaning') || x.includes('apart')), ['owner.meaning.off', 'owner.memory.keep_apart', 'owner.meaning.on']);
+  });
+
+  it('shows what a waiting proposal is close to, apart from the queue', async () => {
+    const { home, ui, get, post } = await withModel(small);
+    const id = await add(post, 'The user drinks coffee.');
+    const { client_key: key } = await post('/api/agents/add', { name: 'A', grants: [{ category: 'preference.*', actions: ['read', 'propose'], auto_accept_up_to: 'none' }] });
+    const peer = openNode(home, {});
+    const proposed = peer.node.callTool(peer.node.authenticate(key), 'memory_propose', { category: 'preference.food', content: 'The user drinks coffee !' }) as { id: string };
+    peer.store.close();
+    const ask = `/api/queue/similar?ids=${proposed.id},${id},nonsense`;
+    assert.deepEqual(await get(ask), { on: false, similar: {} });
+    await post('/api/meaning/on', { from: files });
+    await until(get, 'the memory worked through', (s) => s.on && s.missing === 0);
+    const { on, similar } = await get(ask);
+    assert.deepEqual([on, Object.keys(similar), similar[proposed.id].map((m: any) => m.id)], [true, [proposed.id], [id]]);
+    assert.ok(!JSON.stringify(await get('/api/queue')).includes('similar'), 'the queue does not wait for the model');
+    assert.equal((await raw(ui, 'GET', ask)).status, 401);
+  });
+
+  it('says how far a download is, stops it, and says what went wrong', async () => {
+    let gate: () => void = () => undefined;
+    const opened = new Promise<void>((r) => { gate = r; });
+    const site = createServer(async (req, res) => {
+      const bytes = readFileSync(join(files, req.url!.slice(1)));
+      res.writeHead(200, { 'Content-Length': bytes.length });
+      res.write(bytes.subarray(0, 5_000_000));
+      if (bytes.length > 5_000_000) await opened;
+      res.end(bytes.subarray(5_000_000));
+    });
+    await new Promise<void>((r) => { site.listen(0, '127.0.0.1', r); });
+    after(() => { site.close(); site.closeAllConnections(); });
+    const at = `http://127.0.0.1:${(site.address() as AddressInfo).port}`;
+    const { model, tokenizer, vocab } = small.files;
+    const spec = { ...small, files: { model: { ...model, url: `${at}/model.onnx` }, tokenizer: { ...tokenizer, url: `${at}/tokenizer.json` }, vocab } };
+    const { home, get, post } = await withModel(spec);
+    await post('/api/meaning/on');
+    const half = await until(get, 'the first bytes', (s) => s.installing?.bytes > 0);
+    assert.deepEqual([half.on, half.installing.copying, half.installing.bytes < half.model.bytes], [false, false, true]);
+    const again = await post('/api/meaning/on');
+    assert.ok(again.installing.bytes > 0, 'a second click starts nothing anew');
+    const stopped = await post('/api/meaning/stop');
+    assert.deepEqual([stopped.on, stopped.installing, stopped.problem], [false, null, null]);
+    assert.deepEqual(readdirSync(join(home, 'models')), []);
+    // Closing the interface in the middle stops it too.
+    const other = await withModel(spec);
+    await other.post('/api/meaning/on');
+    await until(other.get, 'the first bytes', (s) => s.installing?.bytes > 0);
+    await other.ui.close();
+    assert.deepEqual(readdirSync(join(other.home, 'models')), []);
+    // Stopping leaves what is on switched on: here the model is missing, and is being fetched again.
+    const third = await withModel(spec);
+    await third.post('/api/meaning/on', { from: files });
+    await until(third.get, 'on', (s) => s.on && s.ready);
+    rmSync(join(modelDir(third.home, spec), 'model.onnx'));
+    await third.post('/api/meaning/on');
+    await until(third.get, 'the first bytes', (s) => s.installing?.bytes > 0);
+    const still = await third.post('/api/meaning/stop');
+    assert.deepEqual([still.on, still.ready, still.installing, still.problem], [true, false, null, null]);
+    gate();
+    await post('/api/meaning/on');
+    await until(get, 'the whole download', (s) => s.on && s.ready);
+    await post('/api/meaning/off');
+    await post('/api/meaning/on', { from: join(files, 'nowhere') });
+    const failed = await until(get, 'the problem', (s) => s.problem !== null);
+    assert.match(failed.problem, /ENOENT/);
+    assert.equal(failed.on, false);
+  });
+
+  it('says when it is on without a model, and gets the model again', async () => {
+    const { home, get, post } = await withModel(small);
+    await post('/api/meaning/on', { from: files });
+    await until(get, 'on', (s) => s.on);
+    rmSync(join(modelDir(home, small), 'model.onnx'));
+    const gone = await get('/api/meaning');
+    assert.deepEqual([gone.on, gone.ready], [true, false]);
+    await post('/api/meaning/on', { from: files });
+    await until(get, 'the model back', (s) => s.ready);
+  });
+
+  it('can be turned on again right after an install was stopped', async () => {
+    const { get, post } = await withModel(small);
+    await post('/api/meaning/on', { from: files });
+    const [stopped, again] = await Promise.all([post('/api/meaning/stop'), post('/api/meaning/on', { from: files })]);
+    assert.equal(stopped.on, false);
+    assert.ok(again.installing, 'a new one, not the one that was stopped');
+    await until(get, 'on', (s) => s.on && s.ready);
+  });
+
+  it('stays off when the install was stopped a moment after it had put the model there', async () => {
+    const { home, get, post } = await withModel(small);
+    // The end of the thread is held back until the owner has stopped it.
+    let open: () => void = () => undefined;
+    const held = new Promise<void>((r) => { open = r; });
+    const ended = new Promise<void>((tell) => {
+      process.once('worker', (thread: Worker) => {
+        const waiting = thread.listeners('exit');
+        thread.removeAllListeners('exit');
+        thread.on('exit', (code) => { tell(); void held.then(() => { for (const hear of waiting) hear.call(thread, code); }); });
+      });
+    });
+    await post('/api/meaning/on', { from: files });
+    await ended;
+    assert.ok(existsSync(modelDir(home, small)));
+    const stopping = post('/api/meaning/stop');
+    await until(get, 'the stop', (s) => s.installing === null);
+    open();
+    const s = await stopping;
+    assert.deepEqual([s.on, s.installing, s.problem], [false, null, null]);
+    assert.deepEqual(readdirSync(join(home, 'models')), []);
+  });
+
+  it('notices when either file of the model is damaged, also while the model is open', async () => {
+    for (const name of ['model.onnx', 'vocab.bin']) {
+      const { home, get, post } = await withModel(small);
+      await post('/api/meaning/on', { from: files });
+      await until(get, 'on', (s) => s.on && s.ready);
+      const file = join(modelDir(home, small), name);
+      writeFileSync(file, Buffer.alloc(readFileSync(file).length));
+      const s = await get('/api/meaning');
+      assert.deepEqual([s.on, s.ready], [true, false], name);
+    }
+  });
+
+  it('removes what an install left behind that never finished, when the node is opened', async () => {
+    const home = tempHome();
+    initNode(home, 'file', OFFLINE).store.close();
+    const [old, young] = ['old', 'young'].map((n) => join(home, 'models', `${small.id}.new-${n}`));
+    for (const d of [old, young]) mkdirSync(d, { recursive: true });
+    utimesSync(old, 1, 1);
+    const ui = await startUi({ home, port: 0, env: { ...OFFLINE, PATH: '' }, serverCommand: { command: 'node', args: ['cli.js', 'serve'] }, version: 'test', model: small });
+    running.push(ui);
+    assert.equal((await client(ui).get('/api/meaning')).on, false);
+    assert.deepEqual([existsSync(old), existsSync(young)], [false, true]);
+  });
+
+  it('makes every vector anew when it had to replace the model', async () => {
+    const { home, get, post } = await withModel(small);
+    await add(post, 'The user drinks coffee.');
+    await post('/api/meaning/on', { from: files });
+    await until(get, 'the memory worked through', (s) => s.on && s.missing === 0);
+    const peer = openNode(home, {}, small);
+    const sealed = (): string[] => (peer.store.db.prepare('SELECT hex(sealed) AS s FROM vectors').all() as { s: string }[]).map((r) => r.s);
+    const before = sealed();
+    // Again with an intact model: nothing changes.
+    await post('/api/meaning/on', { from: files });
+    await until(get, 'the end of it', (s) => s.installing === null);
+    assert.deepEqual(sealed(), before);
+    const file = join(modelDir(home, small), 'model.onnx');
+    const bytes = readFileSync(file);
+    bytes[bytes.length >> 1] ^= 1;
+    writeFileSync(file, bytes);
+    await post('/api/meaning/on', { from: files });
+    await until(get, 'the memory worked through again', (s) => s.installing === null && s.missing === 0);
+    assert.equal(sealed().length, 1);
+    assert.notDeepEqual(sealed(), before);
+    peer.store.close();
+  });
+});
+
+describe('the interface: its words', () => {
+  it('has the same texts, with the same blanks, in English and Chinese', async () => {
+    const { STRINGS } = await import(new URL('../ui/i18n.js', import.meta.url).href) as { STRINGS: Record<'en' | 'zh', Record<string, string>> };
+    assert.deepEqual(Object.keys(STRINGS.zh).sort(), Object.keys(STRINGS.en).sort());
+    const blanks = (text: string): string => [...new Set(text.match(/\{\w+\}/g))].sort().join();
+    for (const key of Object.keys(STRINGS.en).filter((k) => /^(meaning|similar|review\.similar)/.test(k))) assert.equal(blanks(STRINGS.zh[key]), blanks(STRINGS.en[key]), key);
   });
 });

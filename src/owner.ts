@@ -16,6 +16,7 @@ import {
   type Action, type AuditEntry, type ForgetRequest, type Grant, isExpired, type Memory, type MemoryRecord, type Principal,
   slotName, timestamp, type Tombstone,
 } from './model.ts';
+import type { Pair } from './meaning/meaning.ts';
 import { LIMITS, type PaiNode, type ProposalInput, type ProposeResult } from './node.ts';
 import { PROTOCOL_VERSION } from './protocol.ts';
 import {
@@ -503,6 +504,33 @@ export class Owner {
     return this.store.listByStatus('accepted', 'pending', 'quarantined')
       .map((r) => ({ memory: r.memory, from: (r.memory.derived_from ?? []).filter((id) => forgotten.has(id)) }))
       .filter((d) => d.from.length > 0);
+  }
+
+  /**
+   * Pairs of accepted memories that are about the same thing (spec 3.4), closest first. Closeness does not
+   * say whether they agree, so the owner reads both: forget one, write one that replaces both, or keep them
+   * apart. Nothing here changes a memory, and no client is ever told.
+   */
+  async similarPairs(): Promise<Pair[]> {
+    return await this.node.meaning?.nearPairs(() => this.live()) ?? [];
+  }
+
+  /** The accepted memories that waiting proposals are close to, by the proposal's id, for the owner who decides on them. */
+  async similarTo(proposals: Memory[]): Promise<Map<string, Memory[]>> {
+    return await this.node.meaning?.nearTo(proposals, () => this.live()) ?? new Map<string, Memory[]>();
+  }
+
+  private live(): Memory[] {
+    const now = this.node.now();
+    return this.store.listByStatus('accepted').map((r) => r.memory).filter((m) => !isExpired(m, now));
+  }
+
+  /** The owner looked at two similar memories and keeps both. They are not shown as a pair again. */
+  keepApart(a: string, b: string): void {
+    const [x, y] = [this.getMemory(a).memory, this.getMemory(b).memory];
+    if (x.id === y.id || x.status !== 'accepted' || y.status !== 'accepted') throw new OwnerError('Give two different accepted memories.');
+    this.store.keepApart(x.id, y.id);
+    this.node.audit(OWNER, 'owner.memory.keep_apart', [x.id, y.id], 'ok');
   }
 
   /**
@@ -1113,6 +1141,7 @@ export class Owner {
     // A forget whose erased pages could not be cleared from the write-ahead log at the time (spec 3.5).
     this.store.finishErasing();
     if (this.checkReplaced()) return;
+    try { this.node.meaning?.keepUp(); } catch { /* the next minute tries again; the sweep and the backup go on */ }
     this.sweepIfDue();
     this.backupIfDue();
   }
