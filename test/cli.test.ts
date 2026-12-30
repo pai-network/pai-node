@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { openNode } from '../src/app.ts';
 import { validateWith } from '../src/validate.ts';
 import { holdsNoneOf, ownerKeys } from './backup-helpers.ts';
 
@@ -30,6 +31,31 @@ function runner(home: string, env: Record<string, string> = {}) {
 const temp = (): string => mkdtempSync(join(tmpdir(), 'pai-node-cli-'));
 
 describe('pai-node command line', () => {
+  it('search by meaning: off, on without its model as after a restore, and off again', () => {
+    const home = join(temp(), 'home');
+    const { run, fails } = runner(home);
+    run('init', '--key-store', 'file');
+    const [a, b] = ['The user drinks coffee.', 'The user likes coffee.'].map((c) => /mem_[0-9A-Z]{26}/.exec(run('memory', 'add', '--category', 'preference.food', '--content', c))![0]);
+    assert.match(run('meaning', 'status'), /is off\. Search matches words/);
+    assert.match(fails('memory', 'similar'), /needs search by meaning: pai-node meaning on/);
+    // Without --yes and without a terminal nothing is downloaded, only shown.
+    assert.match(fails('meaning', 'on'), /pass --yes/);
+    assert.match(fails('meaning', 'on', '--from', join(home, 'nowhere'), '--yes'), /Cannot copy .*ENOENT.*Nothing was changed/);
+    assert.match(run('meaning', 'status'), /is off/);
+    const n = openNode(home, {});
+    n.node.meaning!.turnOn();
+    n.store.close();
+    assert.match(run('meaning', 'status'), /is on, but the model in .* is missing or damaged\. Run "pai-node meaning on" again\. Until then search matches words/);
+    const similar = run('memory', 'similar');
+    assert.match(similar, /The model is missing or damaged\. Run "pai-node meaning on" again/);
+    assert.match(similar, /2 memories are not worked through yet/);
+    assert.ok(!similar.includes('Working through'));
+    assert.match(run('memory', 'keep-apart', a, b), /not shown as a pair again/);
+    assert.match(fails('memory', 'keep-apart', a, 'mem_nonsense'), /./);
+    assert.match(run('meaning', 'off', '--yes'), /Search matches words again/);
+    assert.match(run('meaning', 'status'), /is off/);
+  });
+
   it('walks through the owner\'s tasks: agents, grants, queues, forgetting, export and import', () => {
     const dir = temp();
     const { run, fails } = runner(join(dir, 'home'));

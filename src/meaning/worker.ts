@@ -8,6 +8,7 @@
 //
 // `answer` and `fill` are two threads, not one: a caller's question must not have to wait for the
 // vector of a memory the caller may not read.
+import { existsSync } from 'node:fs';
 import { parentPort, workerData } from 'node:worker_threads';
 import type { DerivedKeys } from '../crypto.ts';
 import { Store } from '../store.ts';
@@ -31,6 +32,7 @@ export type InstallNews = { bytes: number } | { installed: boolean } | { problem
 const order = workerData as Order;
 
 if (order.task === 'fill') {
+  if (!existsSync(order.db)) process.exit(); // The home was moved away. Opening it would make a new, empty one.
   const store = new Store(order.db, order.keys);
   const meaning = new Meaning(store, order.spec.id, () => openModel(order.home, order.spec));
   try {

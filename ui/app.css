@@ -61,6 +61,8 @@ nav { display: flex; flex-direction: column; gap: 2px; }
 main { padding: clamp(24px, 5vw, 64px); min-width: 0; }
 .page { max-width: 980px; display: flex; flex-direction: column; gap: 32px; animation: rise .28s ease-out both; }
 .page > section { display: flex; flex-direction: column; gap: 14px; }
+/* The place of something that arrives after the page: nothing until then. */
+.later { display: contents; }
 .page-head { display: flex; flex-direction: column; gap: 14px; }
 .page-head.with-action { flex-direction: row; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
 .section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }

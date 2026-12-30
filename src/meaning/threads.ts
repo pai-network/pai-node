@@ -12,6 +12,8 @@ import type { Answer, InstallNews, Order, Question } from './worker.ts';
 const IDLE_MS = 5 * 60_000;
 /** A thread that has not answered for this long is given up. The longest text takes about 2 s on an M4. */
 const STUCK_MS = 30_000;
+/** How long an install that was told to stop may take over it. Checking a file cannot be interrupted, and takes about a second. */
+const STOP_MS = 5_000;
 
 function start(order: Order): Worker {
   const thread = new Worker(new URL(import.meta.url.endsWith('.ts') ? './worker.ts' : './worker.js', import.meta.url), { workerData: order });
@@ -20,7 +22,7 @@ function start(order: Order): Worker {
 }
 
 /** The two threads that serve a node's store: one that answers, one that fills. Neither keeps the process alive by itself. */
-export function threadsFor(home: string, db: string, keys: DerivedKeys, spec: ModelSpec): MeaningThreads {
+export function threadsFor(home: string, db: string, keys: DerivedKeys, spec: ModelSpec, limits: { idleMs?: number; stuckMs?: number } = {}): MeaningThreads {
   const file = join(modelDir(home, spec), MODEL_FILE);
   let thread: Worker | undefined;
   let timer: NodeJS.Timeout | undefined;
@@ -50,7 +52,7 @@ export function threadsFor(home: string, db: string, keys: DerivedKeys, spec: Mo
   /** While somebody waits, the thread keeps the process alive and may take a while. Afterwards it is let go in time. */
   function rest(): void {
     clearTimeout(timer);
-    timer = setTimeout(close, waiting.size > 0 ? STUCK_MS : IDLE_MS);
+    timer = setTimeout(close, waiting.size > 0 ? limits.stuckMs ?? STUCK_MS : limits.idleMs ?? IDLE_MS);
     timer.unref();
     if (waiting.size > 0) thread?.ref();
     else thread?.unref();
@@ -87,7 +89,7 @@ export type Installed = { installed: boolean } | { problem: string };
 
 export interface Installing {
   ended: Promise<Installed>;
-  /** Stops it, and waits until what it brought so far is removed. */
+  /** Stops it, and waits until what it brought so far is removed, or until it is clear that the thread hangs. */
   stop(): Promise<void>;
 }
 
@@ -104,7 +106,10 @@ export function installOnThread(home: string, spec: ModelSpec, from: string | un
     ended,
     async stop() {
       thread.postMessage('stop');
-      await ended;
+      let timer: NodeJS.Timeout | undefined;
+      const late = new Promise<void>((resolve) => { timer = setTimeout(resolve, STOP_MS); });
+      await Promise.race([ended, late.then(() => { void thread.terminate(); })]);
+      clearTimeout(timer);
     },
   };
 }

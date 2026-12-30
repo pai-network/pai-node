@@ -84,7 +84,7 @@ export function createServer(deps: ServerDeps): Server {
     const node = nodeOrNull();
     if (!node) return failure(LOCKED);
     try {
-      const out = await node.answerTool(node.authenticate(deps.clientKey), name, args, opts);
+      const out = await node.answerTool(() => node.authenticate(deps.clientKey), name, args, opts);
       return out instanceof AskOwner ? out : success(out);
     } catch (err) {
       if (err instanceof ToolError) return failure(err.body);

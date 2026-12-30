@@ -186,8 +186,11 @@ export class Store {
     check ??= whenNotBusy(() => this.tx(() => {
       const had = this.names();
       this.db.exec(DDL);
-      // Without the triggers nothing deleted the vector of a memory that was forgotten or changed since.
-      if (had.has('vectors') && !DDL_TRIGGERS.every((name) => had.has(name))) this.clearVectors();
+      // Without the triggers nothing deleted the vector of a memory that was forgotten or changed since, or the pair it was in.
+      if (had.has('vectors') && !DDL_TRIGGERS.every((name) => had.has(name))) {
+        this.clearVectors();
+        this.db.exec("DELETE FROM kept_apart WHERE (SELECT COUNT(*) FROM memories WHERE id IN (a, b) AND status = 'accepted') < 2");
+      }
       this.addResultColumns();
       const found = this.db.prepare('SELECT value FROM meta WHERE key = ?').get('key_check') as { value: Uint8Array } | undefined;
       if (!found) this.db.prepare('INSERT INTO meta (key, value) VALUES (?, ?)').run('key_check', seal(keys.record, 'meta:key_check', { schema: SCHEMA_VERSION }));

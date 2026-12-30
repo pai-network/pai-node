@@ -40,7 +40,7 @@ A release has three parts that must agree: the tag in this repository, the npm p
    shasum -a 256 build/out/PAI-*-mac-arm64.dmg build/out/PAI-*-mac-arm64.zip
    ```
 
-Steps 7 and 8 add commits after the one the app was built from. They may change documents and the `"private"` line of `package.json` only, which the packaged app does not carry (`desktop/scripts/package.mjs` leaves it out). Any other change means building again.
+Steps 7 and 8 add commits after the one the app was built from. They may change documents and the `"private"` line of `package.json` only, which the packaged app does not carry (`desktop/scripts/package.mjs` leaves it out). `LICENSE` and `THIRD-PARTY.md` are in the app, so a change to them means building again, like any other change.
 
 ## Publishing, in this order
 

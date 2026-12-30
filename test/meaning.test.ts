@@ -234,6 +234,51 @@ describe('search by meaning', () => {
     assert.equal(tries, 2, 'a thread that could not be started is tried again');
   });
 
+  it('is part of the housekeeping that every process does', async () => {
+    const t = await on();
+    let times = 0;
+    t.node.meaning!.keepUp = () => { times++; };
+    t.owner.housekeeping();
+    assert.equal(times, 1);
+  });
+
+  it('works a text out once for everybody who needs it at the same time', async () => {
+    const model = new StandIn();
+    const t = makeNode();
+    const asked: string[][] = [];
+    let go: () => void = () => undefined;
+    const meaning = new Meaning(t.store, model.id, () => model, {
+      fill: (done) => done(), close: () => undefined,
+      work: async (texts) => { asked.push(texts); await new Promise<void>((r) => { go = r; }); return model.broken ? undefined : { vectors: texts.map((x) => model.embed(x)), current: () => true }; },
+    });
+    meaning.turnOn();
+    const one = meaning.work(['coffee', 'dog', 'coffee']);
+    const first = go;
+    const two = meaning.work(['dog', 'train']);
+    await new Promise((r) => { setImmediate(r); });
+    assert.deepEqual(asked, [['coffee', 'dog'], ['train']]);
+    first(); go();
+    const [a, b] = [(await one)!.vectors, (await two)!.vectors];
+    assert.deepEqual(a, ['coffee', 'dog', 'coffee'].map((x) => model.embed(x)));
+    assert.deepEqual(b, ['dog', 'train'].map((x) => model.embed(x)));
+    const later = meaning.work(['dog']);
+    await new Promise((r) => { setImmediate(r); });
+    assert.deepEqual(asked.at(-1), ['dog'], 'afterwards it is asked anew');
+    model.broken = true;
+    go();
+    assert.equal(await later, undefined);
+    t.store.close();
+    assert.equal(await meaning.work(['dog']), undefined, 'a store that cannot be read is no reason to fail');
+  });
+
+  it('makes no new store where the home was moved away', async () => {
+    const [db, home] = [join(dir, 'moved', 'node.db'), join(dir, 'no-model')];
+    mkdirSync(join(dir, 'moved'));
+    const thread = new Worker(new URL('../src/meaning/worker.ts', import.meta.url), { workerData: { task: 'fill', home, spec: MODEL, db, keys: deriveKeys(randomBytes(32)) } satisfies Order });
+    assert.deepEqual(await once(thread, 'exit'), [0]);
+    assert.deepEqual(readdirSync(join(dir, 'moved')), []);
+  });
+
   it('the thread starts, and ends by itself when there is no model', async () => {
     const [db, keys] = [newPath(), deriveKeys(randomBytes(32))];
     const t = await on({ path: db, keys });
@@ -246,6 +291,27 @@ describe('search by meaning', () => {
 });
 
 describe('what a caller can learn', () => {
+  it('a search works out missing vectors only of memories its caller may read', async () => {
+    const t = await on();
+    const reader = t.agent('Reader', [rw('preference.*')]);
+    const readable = ['The user drinks espresso.', 'The user has a dog.'].map((c) => add(t, c));
+    for (let i = 0; i < 40; i++) add(t, `The user works on project ${i}.`, 'work.projects');
+    t.call(reader, 'memory_search', { query: 'coffee' });
+    assert.deepEqual(vectorIds(t), readable.sort());
+    assert.ok(!t.model.texts.some((x) => x.includes('project')));
+  });
+
+  it('ranks every memory by meaning or none: a part of them is never taken for the whole', async () => {
+    const t = await on();
+    const reader = t.agent('Reader', [rw('preference.*')]);
+    const id = add(t, 'The user drinks espresso.');
+    await t.node.meaning!.fill();
+    for (let i = 0; i < 40; i++) add(t, `The user likes the number ${i}.`);
+    const found = () => t.call(reader, 'memory_search', { query: 'coffee' }).items.map((h: { memory: { id: string } }) => h.memory.id);
+    assert.deepEqual(found(), [], '30 of the 40 are worked out now, and until then words are matched');
+    assert.equal(found()[0], id);
+  });
+
   it('memories the caller may not read change nothing: not the results, not a score, not `more`', async () => {
     const t = await on();
     const reader = t.agent('Reader', [rw('preference.*', { max_sensitivity: 'medium' })]);
@@ -418,18 +484,22 @@ describe('the triggers that tie vectors to memories', () => {
       const [path, keys] = [newPath(), deriveKeys(randomBytes(32))];
       const t = await on({ path, keys });
       const [gone, kept] = [add(t, 'The user drinks espresso.'), add(t, 'The user has a dog.')];
+      const other = add(t, 'The user takes the train.');
       await t.node.meaning!.fill();
+      t.owner.keepApart(gone, kept);
+      t.owner.keepApart(other, kept);
       t.store.db.exec(`DROP TRIGGER ${lost}`);
       t.owner.forget(gone);
       t.store.close();
       const again = await on({ path, keys });
+      assert.deepEqual([...again.store.keptApart()], [[other, kept].sort().join(' ')], 'nor a pair one of its two');
       assert.deepEqual(triggers(again.store), TRIGGERS, lost);
       assert.deepEqual(vectorIds(again), [], 'a vector may have outlived its memory while the trigger was gone');
-      assert.equal(await again.node.meaning!.fill(), 1);
-      assert.deepEqual(vectorIds(again), [kept]);
+      assert.equal(await again.node.meaning!.fill(), 2);
+      assert.deepEqual(vectorIds(again), [other, kept].sort());
       again.store.close();
       const third = await on({ path, keys });
-      assert.deepEqual(vectorIds(third), [kept], 'a complete store keeps them');
+      assert.deepEqual(vectorIds(third), [other, kept].sort(), 'a complete store keeps them');
       third.store.close();
     }
   });
@@ -476,6 +546,20 @@ describe('backups and vectors', () => {
 });
 
 describe('near-duplicates', () => {
+  it('a list of kept pairs that makes no sense does not stop a restore', async () => {
+    const t = await on();
+    t.owner.setupRecovery({ env: {} });
+    const [a, b] = ['The user drinks espresso.', '用户喝咖啡。'].map((s) => add(t, s));
+    t.owner.keepApart(a, b);
+    const archive = buildArchive(t.store, t.owner.identity()!, iso(t.now()));
+    const ext = archive.ext as Record<string, Record<string, unknown>>;
+    for (const [pairs, back] of [[5, 0], [{}, 0], ['ab', 0], [[5, null, [a], [1, 2], [a, 'mem_01JD8H0000000000000000000D'], [a, a], [a, b]], 1]] as const) {
+      const r = makeNode({ embedder: new StandIn() });
+      restoreArchive(r.store, { ...archive, ext: { ...ext, 'pai-node': { ...ext['pai-node'], kept_apart: pairs } } } as typeof archive);
+      assert.deepEqual([r.owner.listMemories().length, r.store.keptApart().size], [2, back], JSON.stringify(pairs));
+    }
+  });
+
   it('a pair the owner kept comes back with a backup, unless one of the two was forgotten since', async () => {
     const t = await on();
     t.owner.setupRecovery({ env: {} });
@@ -613,6 +697,8 @@ describe('installing the model', () => {
     writeFileSync(join(from, 'tokenizer.json'), good['tokenizer.json']); writeFileSync(join(from, 'model.onnx'), 'numberz');
     await assert.rejects(installModel(home, { spec, from }), /not the expected file/);
     await assert.rejects(installModel(home, { spec, from: join(from, 'nowhere') }), /ENOENT/);
+    mkdirSync(join(from, 'odd', 'tokenizer.json'), { recursive: true });
+    await assert.rejects(installModel(home, { spec, from: join(from, 'odd') }), /not the expected file/, 'a folder, or a pipe, under the name of the file');
     await assert.rejects(installModel(home, { spec, fetch: (() => Promise.reject(new TypeError('offline'))) as typeof fetch }), /Check the connection/);
     assert.deepEqual(readdirSync(join(home, 'models')), []);
   });

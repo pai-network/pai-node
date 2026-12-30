@@ -1,7 +1,7 @@
 // The owner's interface in a browser: who may reach it, and that its API does the owner's tasks.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -694,9 +694,24 @@ describe('the interface: search by meaning', () => {
     assert.deepEqual([half.on, half.installing.copying, half.installing.bytes < half.model.bytes], [false, false, true]);
     const again = await post('/api/meaning/on');
     assert.ok(again.installing.bytes > 0, 'a second click starts nothing anew');
-    const stopped = await post('/api/meaning/off');
+    const stopped = await post('/api/meaning/stop');
     assert.deepEqual([stopped.on, stopped.installing, stopped.problem], [false, null, null]);
     assert.deepEqual(readdirSync(join(home, 'models')), []);
+    // Closing the interface in the middle stops it too.
+    const other = await withModel(spec);
+    await other.post('/api/meaning/on');
+    await until(other.get, 'the first bytes', (s) => s.installing?.bytes > 0);
+    await other.ui.close();
+    assert.deepEqual(readdirSync(join(other.home, 'models')), []);
+    // Stopping leaves what is on switched on: here the model is missing, and is being fetched again.
+    const third = await withModel(spec);
+    await third.post('/api/meaning/on', { from: files });
+    await until(third.get, 'on', (s) => s.on && s.ready);
+    rmSync(join(modelDir(third.home, spec), 'model.onnx'));
+    await third.post('/api/meaning/on');
+    await until(third.get, 'the first bytes', (s) => s.installing?.bytes > 0);
+    const still = await third.post('/api/meaning/stop');
+    assert.deepEqual([still.on, still.ready, still.installing, still.problem], [true, false, null, null]);
     gate();
     await post('/api/meaning/on');
     await until(get, 'the whole download', (s) => s.on && s.ready);
@@ -716,6 +731,29 @@ describe('the interface: search by meaning', () => {
     assert.deepEqual([gone.on, gone.ready], [true, false]);
     await post('/api/meaning/on', { from: files });
     await until(get, 'the model back', (s) => s.ready);
+  });
+
+  it('makes every vector anew when it had to replace the model', async () => {
+    const { home, get, post } = await withModel(small);
+    await add(post, 'The user drinks coffee.');
+    await post('/api/meaning/on', { from: files });
+    await until(get, 'the memory worked through', (s) => s.on && s.missing === 0);
+    const peer = openNode(home, {}, small);
+    const sealed = (): string[] => (peer.store.db.prepare('SELECT hex(sealed) AS s FROM vectors').all() as { s: string }[]).map((r) => r.s);
+    const before = sealed();
+    // Again with an intact model: nothing changes.
+    await post('/api/meaning/on', { from: files });
+    await until(get, 'the end of it', (s) => s.installing === null);
+    assert.deepEqual(sealed(), before);
+    const file = join(modelDir(home, small), 'model.onnx');
+    const bytes = readFileSync(file);
+    bytes[bytes.length >> 1] ^= 1;
+    writeFileSync(file, bytes);
+    await post('/api/meaning/on', { from: files });
+    await until(get, 'the memory worked through again', (s) => s.installing === null && s.missing === 0);
+    assert.equal(sealed().length, 1);
+    assert.notDeepEqual(sealed(), before);
+    peer.store.close();
   });
 });
 

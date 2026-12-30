@@ -1,17 +1,22 @@
 // The threads of search by meaning, with a real encoder and an invented model (fixtures/small-model.ts).
 import assert from 'node:assert/strict';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, truncateSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
+import type { Worker } from 'node:worker_threads';
+import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { initNode, type OpenNode, turnOffMeaning, turnOnMeaning } from '../src/app.ts';
 import { cosine } from '../src/meaning/embedder.ts';
 import { openEncoder } from '../src/meaning/encoder.ts';
 import { installModel, isIntact, type ModelSpec, modelDir } from '../src/meaning/model.ts';
-import { installOnThread } from '../src/meaning/threads.ts';
+import { installOnThread, threadsFor } from '../src/meaning/threads.ts';
 import { AskOwner } from '../src/node.ts';
+import { createServer as createMcpServer } from '../src/server.ts';
 import { rw } from './helpers.ts';
 import { writeSmallModel } from './fixtures/small-model.ts';
 
@@ -72,7 +77,7 @@ describe('the model on its own thread', () => {
     let going = true;
     const count = (): void => { turns++; if (going) setImmediate(count); };
     setImmediate(count);
-    const there = await n.node.answerTool(n.node.authenticate(a.clientKey), 'memory_search', query) as { items: unknown[] };
+    const there = await n.node.answerTool(() => n.node.authenticate(a.clientKey), 'memory_search', query) as { items: unknown[] };
     going = false;
     assert.ok(turns > 20, `the event loop turned ${turns} times`);
     assert.ok(there.items.length > 0);
@@ -85,10 +90,11 @@ describe('the model on its own thread', () => {
     for (const take of [
       (key: string) => { for (const g of n.owner.listGrants(n.node.authenticate(key)!.id)) n.owner.revokeGrant(g.id); },
       (key: string) => { n.owner.revokeKey(n.node.authenticate(key)!.id); },
+      (key: string) => { n.owner.rotateKey(n.node.authenticate(key)!.id); },
       (key: string) => { n.owner.removeAgent(n.node.authenticate(key)!.id); },
     ]) {
       const { clientKey } = agent(n);
-      const search = () => n.node.answerTool(n.node.authenticate(clientKey), 'memory_search', { query: 'coffee' });
+      const search = () => n.node.answerTool(() => n.node.authenticate(clientKey), 'memory_search', { query: 'coffee' });
       const before = await search();
       assert.ok(!(before instanceof AskOwner) && (before.items as { memory: { id: string } }[])[0].memory.id === id);
       const pending = search();
@@ -97,11 +103,34 @@ describe('the model on its own thread', () => {
     }
   });
 
+  it('a node that another one replaced while the model works does not answer any more', async () => {
+    const n = await on();
+    add(n, 'The user drinks coffee.');
+    const { clientKey } = agent(n);
+    const pending = n.node.answerTool(() => n.node.authenticate(clientKey), 'memory_search', { query: 'coffee' });
+    n.store.setSecret('replaced', { seq: 1 });
+    await assert.rejects(pending, (e: { body?: { code: string; message: string } }) => e.body?.code === 'internal' && /another/i.test(e.body.message));
+  });
+
+  it('the MCP server uses it', async () => {
+    const n = await on();
+    const id = add(n, 'The user drinks coffee.');
+    const server = createMcpServer({ getNode: () => n.node, clientKey: agent(n).clientKey });
+    const client = new Client({ name: 'test', version: '1' });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(a as never), client.connect(b)]);
+    const started = once(process, 'worker');
+    const result = await client.callTool({ name: 'memory_search', arguments: { query: 'coffee' } });
+    assert.equal((result.structuredContent as { items: { memory: { id: string } }[] }).items[0].memory.id, id);
+    await started;
+    await client.close();
+  });
+
   it('a memory forgotten while the model works is not in the answer', async () => {
     const n = await on();
     const [gone, kept] = [add(n, 'The user drinks coffee.'), add(n, 'The user drinks tea.')];
     const { clientKey } = agent(n);
-    const pending = n.node.answerTool(n.node.authenticate(clientKey), 'memory_search', { query: 'coffee' }) as Promise<{ items: { memory: { id: string } }[] }>;
+    const pending = n.node.answerTool(() => n.node.authenticate(clientKey), 'memory_search', { query: 'coffee' }) as Promise<{ items: { memory: { id: string } }[] }>;
     n.owner.forget(gone);
     assert.deepEqual((await pending).items.map((i) => i.memory.id), [kept]);
   });
@@ -111,7 +140,7 @@ describe('the model on its own thread', () => {
     const id = add(n, 'The user drinks coffee.');
     add(n, 'The user has a dog.');
     const { clientKey } = agent(n);
-    const search = async (): Promise<string[]> => (await n.node.answerTool(n.node.authenticate(clientKey), 'memory_search', { query: 'coffee' }) as { items: { memory: { id: string } }[] }).items.map((i) => i.memory.id);
+    const search = async (): Promise<string[]> => (await n.node.answerTool(() => n.node.authenticate(clientKey), 'memory_search', { query: 'coffee' }) as { items: { memory: { id: string } }[] }).items.map((i) => i.memory.id);
     const pending = search();
     n.node.meaning!.close();
     assert.deepEqual(await pending, [id]);
@@ -128,6 +157,66 @@ describe('the model on its own thread', () => {
     assert.equal(n.node.meaning!.status().missing, 5);
     n.node.meaning!.keepUp();
     await until('the vectors', () => n.node.meaning!.status().missing === 0);
+    add(n, 'The user drinks one more tea.');
+    await until('the next one', () => { n.node.meaning!.keepUp(); return n.node.meaning!.status().missing === 0; });
+  });
+});
+
+describe('the life of the answering thread', () => {
+  /** The threads of a home with the model, under other time limits, and the thread the next call starts. */
+  async function threads(limits: { idleMs?: number; stuckMs?: number }) {
+    const home = newHome();
+    mkdirSync(home);
+    await installModel(home, { spec, from: files });
+    const t = threadsFor(home, 'unused', undefined as never, spec, limits);
+    return { ...t, started: async () => (await once(process, 'worker'))[0] as Worker };
+  }
+
+  it('it ends when nobody needs it, and the next question starts another', async () => {
+    const t = await threads({ idleMs: 50 });
+    const started = t.started();
+    assert.ok(await t.work(['coffee']));
+    await once(await started, 'exit');
+    assert.ok(await t.work(['coffee']));
+    t.close();
+  });
+
+  it('it is given up when it does not answer in time', async () => {
+    const t = await threads({ stuckMs: 1 });
+    const started = t.started();
+    const [one, two] = [t.work(['coffee']), t.work(['tea'])];
+    const ended = once(await started, 'exit');
+    assert.deepEqual([await one, await two], [undefined, undefined]);
+    await ended;
+  });
+
+  it('when it breaks, whoever waits is answered, and the next question starts another', async () => {
+    const t = await threads({});
+    const started = t.started();
+    const pending = t.work(['coffee']);
+    void (await started).terminate();
+    const since = performance.now();
+    assert.equal(await pending, undefined);
+    assert.ok(performance.now() - since < 10_000, 'at once, not when the time for an answer is over');
+    assert.ok(await t.work(['coffee']));
+    t.close();
+  });
+
+  it('it keeps a process alive while somebody waits, and no longer', async () => {
+    const n = await on();
+    add(n, 'The user drinks coffee.');
+    const { clientKey } = agent(n);
+    const script = `
+      const { openNode } = await import(${JSON.stringify(new URL('../src/app.ts', import.meta.url).href)});
+      const n = openNode(${JSON.stringify(n.home)}, {}, ${JSON.stringify(spec)});
+      n.node.answerTool(() => n.node.authenticate(${JSON.stringify(clientKey)}), 'memory_search', { query: 'coffee' }).then((r) => console.log('found', r.items.length, 'missing', n.node.meaning.status().missing));`;
+    writeFileSync(join(dir, 'search.mjs'), script);
+    const child = spawn(process.execPath, [join(dir, 'search.mjs')], { stdio: ['ignore', 'pipe', 'inherit'] });
+    let said = '';
+    child.stdout.on('data', (d) => { said += d; });
+    const late = setTimeout(() => child.kill('SIGKILL'), 20_000);
+    assert.deepEqual([await once(child, 'exit'), said], [[0, null], 'found 1 missing 0\n'], 'by meaning: the vector was worked out on the way');
+    clearTimeout(late);
   });
 });
 

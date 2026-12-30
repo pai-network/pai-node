@@ -1,8 +1,8 @@
 # Measurements for search by meaning
 
-The scripts behind [`docs/DESIGN-search.md`](../docs/DESIGN-search.md). None of this is part of the published package, and nothing here touches a real node: every script makes its own store in a temporary folder, from the made-up sentences in [`data/`](data/README.md).
+The scripts behind [`docs/DESIGN-search.md`](../docs/DESIGN-search.md). None of this is part of the published package, and nothing here touches a real node: a script that needs a store makes its own in a temporary folder. The sentences in [`data/`](data/README.md) are made up.
 
-The models are not in the repository. `sh bench/fetch.sh DIR` downloads them into a folder of your choice (about 1.3 GB with the reference packages) and checks their hashes; then `export PAI_BENCH_DIR=DIR`.
+The models are not in the repository. `sh bench/fetch.sh DIR` downloads them into a folder of your choice (about 1.2 GB with the reference packages) and checks their hashes; then `export PAI_BENCH_DIR=DIR`.
 
 | Script | What it answers |
 |---|---|
@@ -14,7 +14,7 @@ The models are not in the repository. `sh bench/fetch.sh DIR` downloads them int
 | `evaluate.ts` | The models compared |
 | `settings.ts own` | Chooses the ranking settings on set A alone |
 | `pairs.ts`, `floors.ts` | Can a threshold tell duplicates from contradictions? What does a stricter search lose? |
-| `figures.ts` | The single figures of the document: both sets together, one model against another, questions that share a word with their answer, the closeness of single pairs, how long ONNX Runtime takes to start |
+| `figures.ts` | The single figures of the document: both sets together, one model against another, questions that share a word with their answer, the closeness of single pairs, how much memory ONNX Runtime takes |
 | `codes.ts`, `check-language-bias.ts` | Look-alike codes; whether a model prefers memories in the query's language |
 | `scan-baseline.ts` | How long search by words takes |
 | `check-tokenizer.ts` | The same check as `check-encoder.ts` for the static model that was not chosen |

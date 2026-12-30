@@ -28,6 +28,9 @@ const known = new Set(pieces);
 const often = [...count].filter(([, n]) => n >= 2).sort(([a, n], [b, m]) => [...a].length - [...b].length || m - n || (a < b ? -1 : 1)).map(([p]) => p);
 for (const p of often) { const c = [...p]; if (c.slice(1).some((_, i) => known.has(c.slice(0, i + 1).join('')) && known.has(c.slice(i + 1).join('')))) { pieces.push(p); known.add(p); } }
 
+// A run of one letter can be joined in more than one way: the leftmost pair goes first.
+if (!known.has('aa')) pieces.push('aa');
+
 /** The published file with other tensors. ModelProto.graph = 7, GraphProto.initializer = 5; everything else is copied. */
 function withTensors(file: Buffer, tensors: Buffer[]): Buffer {
   const read = (at: number): [number, number] => { let v = 0; for (let i = 0, k = 1; ; i++, k *= 128) { v += (file[at + i] & 127) * k; if (file[at + i] < 128) return [v, at + i + 1]; } };

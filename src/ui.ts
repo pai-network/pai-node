@@ -29,7 +29,7 @@ import { LinkWorker } from './link/worker.ts';
 import { genericName } from './wire/types.ts';
 import qrcode from 'qrcode-generator';
 import { defaultKeyStore, type KeyStoreKind, NodeLockedError } from './keystore.ts';
-import { isInstalled, MODEL, type ModelSpec } from './meaning/model.ts';
+import { installedAs, isInstalled, MODEL, type ModelSpec, removeLeftovers, removeModel } from './meaning/model.ts';
 import { type Installing, installOnThread } from './meaning/threads.ts';
 import type { Action, Memory } from './model.ts';
 import type { ProposalInput } from './node.ts';
@@ -222,8 +222,10 @@ export async function startUi(opts: UiOptions): Promise<RunningUi> {
   let worker: LinkWorker | undefined;
   // The model for search by meaning, while it is on its way, and what went wrong with it the last time.
   const model = opts.model ?? MODEL;
-  let installing: (Installing & { bytes: number; copying: boolean }) | undefined;
+  let installing: (Installing & { bytes: number; copying: boolean; cancelled?: boolean }) | undefined;
   let installProblem: string | undefined;
+  // The model that was last found to work (`installedAs`), so that a page that stays open does not keep it busy.
+  let working: string | undefined;
   let allowedHosts = new Set<string>();
   let allowedOrigins = new Set<string>();
 
@@ -268,6 +270,7 @@ export async function startUi(opts: UiOptions): Promise<RunningUi> {
     }
     daily();
     startWorker(opened);
+    removeLeftovers(home, model);
     return { state: 'ready', n: opened };
   }
 
@@ -354,10 +357,12 @@ export async function startUi(opts: UiOptions): Promise<RunningUi> {
   async function meaningState(): Promise<Record<string, unknown>> {
     const { home: at, node } = ready();
     const s = node.meaning!.status();
+    const there = s.on ? installedAs(at, model) : undefined;
+    if (there !== working) working = there !== undefined && await node.meaning!.works() ? there : undefined;
     return {
       ...s,
       // On, but the model is missing or cannot be used: after a restore, for example. Search matches words meanwhile.
-      ready: s.on && isInstalled(at, model) && await node.meaning!.works(),
+      ready: there !== undefined && there === working,
       installing: installing ? { bytes: installing.bytes, copying: installing.copying } : null,
       problem: installProblem ?? null,
       model: { name: model.name, license: model.license, source: model.source, bytes: model.files.model.bytes + model.files.tokenizer.bytes },
@@ -367,13 +372,19 @@ export async function startUi(opts: UiOptions): Promise<RunningUi> {
   /** Gets the model and turns search by meaning on when it is there. The page follows by asking for the state. */
   function startInstall(n: OpenNode, from: string | undefined): void {
     installProblem = undefined;
-    const at = installOnThread(n.home, model, from, (bytes) => { if (installing) installing.bytes = bytes; });
-    installing = { ...at, bytes: 0, copying: from !== undefined };
+    const at = installOnThread(n.home, model, from, (bytes) => { mine.bytes = bytes; });
+    const mine: NonNullable<typeof installing> = { ...at, bytes: 0, copying: from !== undefined };
+    installing = mine;
     void at.ended.then((end) => {
       installing = undefined;
       if (opened !== n) return; // The interface was closed.
       if ('problem' in end) {
-        installProblem = end.problem;
+        if (!mine.cancelled) installProblem = end.problem;
+        return;
+      }
+      // It was there a moment before the owner stopped it: what was off stays off.
+      if (mine.cancelled && !n.node.meaning!.enabled()) {
+        if (end.installed) removeModel(n.home, model);
         return;
       }
       turnOnMeaning(n, end.installed);
@@ -383,6 +394,7 @@ export async function startUi(opts: UiOptions): Promise<RunningUi> {
 
   /** Stops an install that is on its way. It leaves nothing behind, and nothing to tell the owner, who asked for it. */
   async function stopInstall(): Promise<void> {
+    if (installing) installing.cancelled = true;
     await installing?.stop();
     installProblem = undefined;
   }
@@ -643,6 +655,12 @@ export async function startUi(opts: UiOptions): Promise<RunningUi> {
       const n = ready();
       const from = optStr(body, 'from');
       if (!installing) startInstall(n, from === undefined ? undefined : userPath(from));
+      return meaningState();
+    },
+    // Stops only an install that is on its way. If search by meaning is on already, it stays on.
+    'POST /api/meaning/stop': async () => {
+      ready();
+      await stopInstall();
       return meaningState();
     },
     'POST /api/meaning/off': async () => {

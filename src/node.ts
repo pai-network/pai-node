@@ -342,21 +342,29 @@ export class PaiNode {
    * A search by meaning runs the model on this thread. `answerTool` does not.
    */
   callTool(principal: Principal | null, name: string, rawArgs: unknown, opts: CallOptions = {}): Record<string, unknown> | AskOwner {
-    const steps = this.toolSteps(principal, name, rawArgs, opts);
+    const again = (): Principal | null => {
+      const known = principal && this.store.getPrincipal(principal.id);
+      return known && (known.has_key || !principal.has_key) ? known : null;
+    };
+    const steps = this.toolSteps(principal, name, rawArgs, opts, again);
     let at = steps.next();
     while (!at.done) at = steps.next(this.meaning?.workHere(at.value));
     return at.value;
   }
 
-  /** As callTool, for a server: while the model works on its own thread, this one answers other calls. */
-  async answerTool(principal: Principal | null, name: string, rawArgs: unknown, opts: CallOptions = {}): Promise<Record<string, unknown> | AskOwner> {
-    const steps = this.toolSteps(principal, name, rawArgs, opts);
+  /**
+   * As callTool, for a server: while the model works on its own thread, this
+   * one answers other calls. `caller` looks the credential up, and is asked
+   * again after each wait: meanwhile the owner can have replaced the key.
+   */
+  async answerTool(caller: () => Principal | null, name: string, rawArgs: unknown, opts: CallOptions = {}): Promise<Record<string, unknown> | AskOwner> {
+    const steps = this.toolSteps(caller(), name, rawArgs, opts, caller);
     let at = steps.next();
     while (!at.done) at = steps.next(await this.meaning?.work(at.value));
     return at.value;
   }
 
-  private *toolSteps(principal: Principal | null, name: string, rawArgs: unknown, opts: CallOptions): Steps<Record<string, unknown> | AskOwner> {
+  private *toolSteps(principal: Principal | null, name: string, rawArgs: unknown, opts: CallOptions, again: () => Principal | null): Steps<Record<string, unknown> | AskOwner> {
     if (!(TOOL_NAMES as readonly string[]).includes(name)) throw new UnknownToolError(name);
     const tool = name as ToolName;
     const who = principal?.id ?? 'anonymous';
@@ -382,7 +390,7 @@ export class PaiNode {
           break;
         }
         case 'memory_search': {
-          const r = yield* this.search(principal, access, args as { query: string; categories?: string[]; limit?: number; since?: string });
+          const r = yield* this.search(principal, again, access, args as { query: string; categories?: string[]; limit?: number; since?: string });
           ids.push(...r.items.map((h) => h.memory.id));
           result = r;
           break;
@@ -672,17 +680,16 @@ export class PaiNode {
     return { notice: NOTICE, summary, items: picked.map((m) => this.view(m)), more: pool.length > picked.length || inSummary < picked.length };
   }
 
-  private *search(principal: Principal | null, access: Access, args: { query: string; categories?: string[]; limit?: number; since?: string }): Steps<{ notice: string; items: { score: number; memory: AgentView }[]; more: boolean }> {
+  private *search(principal: Principal | null, again: () => Principal | null, access: Access, args: { query: string; categories?: string[]; limit?: number; since?: string }): Steps<{ notice: string; items: { score: number; memory: AgentView }[]; more: boolean }> {
     const limit = args.limit ?? 10;
     // Whatever refuses the call refuses it before the model hears of it.
     this.searchScope(access, args);
     // The access rules come first: only what this caller may read is ever scored, by words or by meaning. They are
     // looked up for each read, because a wait for the model lies before it: meanwhile the owner can have taken a
-    // grant or the key away, and another node can have replaced this one.
+    // grant away or replaced the key, and another node can have replaced this one.
     const read = (): Memory[] => {
       if (this.stopped()) throw new ToolError({ code: 'internal', message: STOPPED_MESSAGE });
-      const known = principal && this.store.getPrincipal(principal.id);
-      const now = this.accessFor(known && (known.has_key || !principal.has_key) ? known : null);
+      const now = this.accessFor(again());
       if (!now.listedTools().includes('memory_search')) throw this.notListed('memory_search', principal);
       return this.readable(now).filter(this.searchScope(now, args));
     };

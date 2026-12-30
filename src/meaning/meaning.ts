@@ -36,9 +36,9 @@ export type Steps<T> = Generator<string[], T, Worked | undefined>;
 /** Two memories that are about the same thing. */
 export interface Pair { a: Memory; b: Memory }
 
-/** The other threads (threads.ts). Without them everything is done on this one: on the command line and in tests. */
+/** The other threads (threads.ts). Without them everything is done on this one: on those threads themselves, and in tests. */
 export interface MeaningThreads {
-  /** Works out the vectors of texts, or gives undefined if the model cannot be used. */
+  /** Works out the vectors of texts, or gives undefined if the model cannot be used. Never fails. */
   work(texts: string[]): Promise<Worked | undefined>;
   /** Runs `Meaning.fill` and calls `done` when it has ended. */
   fill(done: () => void): void;
@@ -56,6 +56,8 @@ export class Meaning {
   private lastUse = 0;
   private filling = false;
   private comparing: Promise<Pair[]> | undefined;
+  /** Texts whose vectors another thread is working out, for whoever needs the same one meanwhile. */
+  private readonly underWay = new Map<string, Promise<{ vector: Float32Array; current(): boolean } | undefined>>();
   private readonly threads: MeaningThreads | undefined;
 
   /**
@@ -121,10 +123,28 @@ export class Meaning {
     }
   }
 
-  /** The same on the model's own thread, so that this one can answer others meanwhile. */
+  /**
+   * The same on the model's own thread, so that this one can answer others
+   * meanwhile. An assistant often searches several times at once, and all of
+   * these searches need the vector of the same new memory: it is worked out
+   * once.
+   */
   async work(texts: string[]): Promise<Worked | undefined> {
     if (!this.threads) return this.workHere(texts);
-    return this.enabled() ? this.threads.work(texts) : undefined;
+    try {
+      if (!this.enabled()) return undefined;
+    } catch {
+      return undefined; // The store is busy or closing. The caller goes on without the model.
+    }
+    const fresh = [...new Set(texts)].filter((t) => !this.underWay.has(t));
+    if (fresh.length > 0) {
+      const batch = this.threads.work(fresh);
+      fresh.forEach((text, i) => this.underWay.set(text, batch.then((w) => w && { vector: w.vectors[i], current: w.current })));
+      void batch.then(() => { for (const text of fresh) this.underWay.delete(text); });
+    }
+    const all = await Promise.all(texts.map((t) => this.underWay.get(t)!));
+    if (all.some((one) => one === undefined)) return undefined;
+    return { vectors: all.map((one) => one!.vector), current: () => all.every((one) => one!.current()) };
   }
 
   /**

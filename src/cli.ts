@@ -982,11 +982,14 @@ async function main(): Promise<void> {
       case 'memory similar': {
         if (!n.node.meaning?.enabled()) throw new UsageError('This needs search by meaning: pai-node meaning on');
         const { missing } = n.node.meaning.status();
-        if (missing > 0) out(`Working through ${missing} memories first, about 0.1 s each. If another PAI process is at it, this waits for it…`);
-        const left = await workThrough(n.node.meaning);
+        // Without the model nothing new can be compared. What was worked out before it went missing still can.
+        const works = missing === 0 || await n.node.meaning.works();
+        if (!works) out('The model is missing or damaged. Run "pai-node meaning on" again.');
+        else if (missing > 0) out(`Working through ${missing} memories first, about 0.1 s each. If another PAI process is at it, this waits for it…`);
+        const left = works ? await workThrough(n.node.meaning) : missing;
         const pairs = await owner.similarPairs();
         if (left > 0) out(`${left} memories are not worked through yet, and were not compared.`);
-        if (pairs.length === 0) out(left > 0 ? 'Among the others, no two are about the same thing.' : 'No two memories are about the same thing.');
+        if (pairs.length === 0) out(left > 0 ? 'No similar memories were found among the others.' : 'No similar memories were found.');
         else out('These are about the same thing. They may say the same, or contradict each other: forget one with "pai-node memory forget <id>", or keep both with "pai-node memory keep-apart <id> <id>".');
         for (const { a, b } of pairs) out(`\n${describeMemory(a)}\n${describeMemory(b)}`);
         break;

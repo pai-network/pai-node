@@ -239,7 +239,7 @@ function routes() {
 }
 function route() {
   const name = location.hash.replace(/^#\/?/, '');
-  return routes().includes(name) || SUBPAGES[name] ? name : 'overview';
+  return routes().includes(name) || Object.hasOwn(SUBPAGES, name) ? name : 'overview';
 }
 function go(name) {
   if (route() === name) renderView();
@@ -921,7 +921,7 @@ function meaningCard(first) {
           h('progress', { max: s.model.bytes, value: checking ? undefined : bytes, 'aria-label': t('meaning.title') }),
           h('div', { class: 'section-head' },
             h('p', { class: 'note' }, checking ? t('meaning.checking') : t('meaning.downloading', { n: megabytes(bytes), of: megabytes(s.model.bytes) })),
-            button(t('common.cancel'), async () => { const next = await attempt(() => post('/api/meaning/off')); if (next) draw(next); }, 'small')));
+            button(t('common.cancel'), async () => { const next = await attempt(() => post('/api/meaning/stop')); if (next) draw(next); }, 'small')));
       } else if (!s.on) {
         add(el, head(), h('p', { class: 'note' }, t('meaning.lead')), problem,
           h('div', { class: 'row' }, button(t('meaning.on'), () => meaningDialog(s.model, draw))));
@@ -952,7 +952,7 @@ async function similarView(page) {
     h('header', { class: 'page-head' }, h('a', { class: 'back', href: '#/memories' }, t('similar.back')), h('h1', {}, t('similar.title')), h('p', { class: 'note' }, t('similar.lead'))),
     status, list);
   // Not waited for: with thousands of memories it takes seconds, and the page says so meanwhile.
-  void attempt(async () => {
+  const loaded = attempt(async () => {
     const data = await get('/api/similar');
     if (!data.on) {
       status.remove();
@@ -993,11 +993,12 @@ async function similarView(page) {
     draw();
     return true;
   });
+  void loaded.then((done) => { if (!done) status.textContent = t('similar.failed'); });
   return true;
 }
 
 async function memoriesView(page) {
-  const [data, meaning] = await Promise.all([get('/api/memories'), get('/api/meaning')]);
+  const data = await get('/api/memories');
   const memories = data.memories.sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
   const tops = [...new Set(memories.map((m) => m.category.split('.')[0]))].sort();
   const search = h('input', { type: 'search', placeholder: t('memories.search') });
@@ -1016,7 +1017,10 @@ async function memoriesView(page) {
   search.addEventListener('input', draw);
   filter.addEventListener('change', draw);
   add(page, h('header', { class: 'page-head with-action' }, h('h1', {}, t('memories.title')), button(t('memories.add'), addMemoryDialog, 'primary')));
-  if (memories.length > 0 || meaning.on || meaning.installing) add(page, meaningCard(meaning));
+  // Not waited for: the state includes whether the model works, and the model may be busy.
+  const meaning = h('div', { class: 'later' });
+  add(page, meaning);
+  void get('/api/meaning').then((s) => { if (memories.length > 0 || s.on || s.installing) meaning.replaceChildren(meaningCard(s)); }).catch(() => undefined);
   if (memories.length === 0) {
     add(page, empty(t('memories.empty.title'), t('memories.empty.text')));
   } else {

@@ -4,7 +4,7 @@
 
 **Follows:** PAI Protocol 0.1, `pai-protocol` commit `e92b91a`. A section number written with § refers to `spec/pai-spec-0.1.md`. This document's own sections are called "section 3" and so on. Where this document and the spec disagree, the spec is right.
 
-**The numbers** were measured on one computer, an Apple M4 with 16 GB, on 2026-12-24, and those about threads on 2026-12-30. The scripts and the test sentences are in [`bench/`](../bench/README.md). Other programs were running, so times are rough. Section 9 says what was not measured, and which few figures no script repeats. Two independent reviews, one of the code and one of this document, were worked in before the design was accepted.
+**The numbers** were measured on one computer, an Apple M4 with 16 GB, on 2026-12-24, and those about threads and speed on 2026-12-30. The scripts and the test sentences are in [`bench/`](../bench/README.md). Other programs were running, so times are rough. Section 9 says what was not measured, and which few figures no script repeats. Two independent reviews, one of the code and one of this document, were worked in before the design was accepted. Two more, of the finished code and of the documents, were worked in on 2026-12-30.
 
 ## 1. The recommendation
 
@@ -26,9 +26,9 @@ What it brings, measured through the node's own `memory_search` on test set B, w
 | A Chinese question finds an English memory (first 10) | 0% | **100%** |
 | Names, numbers and the memory's own words (first) | 100% | 100% |
 | Memories returned that do not answer the question, per question | 6.5 | 3.4 |
-| Time of one search, 1,000 memories | 7 ms | about 40 ms |
+| Time of one search, 1,000 memories | 6 ms | about 35 ms |
 
-**Read the left column with care.** The questions were written to be hard for it: 106 of the 126 share no content word with their answer, and only the 18 in the memory's own words can be expected to work today. The figures show what search by words cannot do. They do not say how often it fails an owner.
+**Read the left column with care.** The questions were written to be hard for it: 108 of the 126 share no content word with their answer, and only the 18 in the memory's own words can be expected to work today. The figures show what search by words cannot do. They do not say how often it fails an owner.
 
 **Near-duplicates are shown to the owner, and decide nothing.** No model that was tried can tell "the same fact in other words" from "the opposite" or "another time" (section 7). So a proposal gets exactly the answer it gets today, and the calling assistant is never told that something similar exists.
 
@@ -68,7 +68,7 @@ The chosen model and the static one ran in our own code. e5-small (the file `mod
 
 onnxruntime-web keeps the promise too, and is about eight times as fast per text. It takes between 0.8 and 1 GB of memory at its peak for this model, against about 160 MB for a whole process with our own code. Every AI app starts its own node process, so memory counts for more here than speed.
 
-Own code has to be right. It gives the same tokens as Hugging Face's `tokenizers` for all 1,120 test texts, and vectors whose cosine to ONNX Runtime's is 1.0000000 for all 292 compared (`bench/check-encoder.ts`). It is tied to this one model's architecture; another model needs its own code or a runtime.
+Own code has to be right. It gives the same tokens as Hugging Face's `tokenizers` for all 1,120 test texts, and vectors whose cosine to ONNX Runtime's is 1.0000000 for all 292 compared (`bench/check-encoder.ts`). One difference is on purpose and not in these texts: a tab, a line end or several spaces count as one space here, while the published word list has pieces of its own for them. It is tied to this one model's architecture; another model needs its own code or a runtime.
 
 ### What stores and searches the vectors
 
@@ -82,7 +82,7 @@ Own code has to be right. It gives the same tokens as Hugging Face's `tokenizers
 ## 3. The model: where it comes from, and installing nothing
 
 - **The owner asks for it**, on the Memories page or with `pai-node meaning on`. Both show the model's name, license, size and address, and download it only after a yes. The page shows the progress, and the owner can stop it. `serve` never downloads anything. The request names the program (`pai-node`), not its version, the node or the owner; like any download it shows the owner's internet address.
-- **One revision, two hashes.** The address names one revision, and each file must have the SHA-256 written in the code (`src/meaning/model.ts`). A file that does not is deleted, and nothing is installed. So it does not matter much who hosts the files. `meaning on` checks both hashes again each time. If a file was damaged on the disk, it replaces the model and deletes every vector, and processes that still have the old one open notice and open the new one. Damage that makes the model fail is noticed at once, and search matches words. Damage that only makes its results a little worse is noticed by `meaning status` and `meaning on`, not by a search.
+- **One revision, two hashes.** The address names one revision, and each file must have the SHA-256 written in the code (`src/meaning/model.ts`). A file that does not is deleted, and nothing is installed. So it does not matter much who hosts the files. `meaning on` checks the two installed files against their hashes again each time. If a file was damaged on the disk, it replaces the model and deletes every vector, and processes that still have the old one open notice and open the new one. Damage that makes the model fail is noticed at once, and search matches words. Damage that only makes its results a little worse is noticed by `meaning status` and `meaning on`, not by a search or by the page.
 - **Without a connection**, `meaning on --from DIR` (on the page: "I already have the model's files") takes the same two files from a folder. Before the download, without the model, or if its file is damaged, search matches words. No error reaches the assistant.
 - **On disk**, `<home>/models/bekko-a8m-v1/` holds the model (130 MB) and a 5 MB word list made from the tokenizer file. The word vectors, 100 MB of the file, are read from disk a row at a time. That is why a process grows by only about 70 MB.
 - **At rest the process holds nothing.** The model is opened at the first search, on a thread of its own (section 6), and let go after five minutes without one.
@@ -119,8 +119,8 @@ vectors (memory_id, model, sealed), PRIMARY KEY (memory_id, model)
 | A restore | Brings back memories and tombstones, as today, and no vector. The model is not in a backup either, so search matches words until the owner gets it again on the new computer; the command line says so at the restore, and the Memories page as long as it is missing. Then every accepted memory gets its vector. A forgotten one has no text to work from. A pair the owner kept apart comes back only if both of its memories do. |
 | Copies on devices | A vector is never sent to a device. What a maker computes from its copy is part of its cache (§1.4) and has to go with it (§2.4). The device SDKs compute none. |
 | Memory of the process | Vectors are opened for one search and dropped. The model holds nothing of the texts it has read. |
-| A search that is under way | The model works out the question before the memories are read, not after. If vectors were missing, the memories are read again once those are done. So a memory that another process forgets meanwhile is not returned. After each wait for the model the caller's key and grants are looked up again too. |
-| Similar pairs | Worked out when the owner looks, and checked against the memories once more at the end. Only "keep both" is stored, as two ids, and a trigger deletes it with either memory. |
+| A search that is under way | The model works out the question before the memories are read, not after. If vectors were missing, the memories are read again once those are done. So a memory that another process forgets meanwhile is not returned. After each wait for the model the caller's key and grants are looked up again too, so a key that was replaced meanwhile gets nothing. |
+| Similar pairs | Worked out when the owner looks, and checked against the memories once more at the end. Only "keep both" is stored, as two ids, and a trigger deletes it with either memory. Turning search by meaning off keeps these choices. |
 | Copies of the whole home folder, such as Time Machine | Hold sealed vectors exactly as they hold sealed memories. Nothing changes here. |
 
 ## 6. Searching, and what a caller can learn
@@ -137,7 +137,7 @@ What remains, stated plainly:
 
 - **While a long backlog is worked through**, unreadable memories are part of the queue, and so can influence *when* a caller's results change from words to meaning. This is so after search by meaning was turned on or the node restored. An agent can also bring it about: it proposes several long memories of its own that are accepted at once, and watches when a search finds them by meaning. The caller's own searches work through its backlog too, so it is short, whatever else is waiting. In four trials with the real model the change came 0.8 and 1.8 s after the thread started without unreadable memories, and 0 and 1.3 s with three long ones. That is too few to call the difference gone; what an agent could learn is that something was accepted within the last minute.
 - **Time.** As today, a search takes longer when the store is larger, because the node decrypts every accepted memory. Search by meaning adds time only for readable ones.
-- **The model does not run on the thread that answers callers.** The first version of the prototype worked out new vectors there, and an agent could feel it: its connection paused for 29 to 286 ms, by the length of a health memory it may not read. Now one thread works out what is missing, and it is started every minute whether or not there is anything to do. A second thread works out questions, and what is missing among the memories the caller may read. They are two threads so that a question never waits for the vector of a memory its caller may not read. Before the second thread was added, in 42 trials, the longest pause was 10 ms (middle value) when nothing was added, 10 ms for a short unreadable memory and 12 ms for a long one. The first thread costs about 65 ms of processor time a minute in each process.
+- **The model does not run on the thread that answers callers.** The first version of the prototype worked out new vectors there, and an agent could feel it: its connection paused for 29 to 286 ms, by the length of a health memory it may not read. Now one thread works out what is missing, and it is started every minute whether or not there is anything to do. A second thread works out questions, and what is missing among the memories the caller may read. They are two threads so that a question never waits for the vector of a memory its caller may not read. Searches that arrive together share the work: a vector they all need is worked out once. Before the second thread was added, in 42 trials, the longest pause was 10 ms (middle value) when nothing was added, 10 ms for a short unreadable memory and 12 ms for a long one. The first thread costs about 65 ms of processor time a minute in each process.
 
 **Scores mean something else than before.** 0.3 can be a good answer, and `confirmed` and `confidence` no longer raise a score. §5.4 leaves ranking to the node, and scores compare only within one result.
 
@@ -165,7 +165,7 @@ The time is mostly the question's own vector, and grows with its length:
 
 In the worst case the text is also longer than the model reads here (512 tokens), so its end is not searched by meaning.
 
-**Other calls go on meanwhile.** With the model on its own thread, 120 memories and the questions of set B, a search took 34 ms (median; 53 ms at the 95th percentile), against 31 and 60 ms when everything ran on the answering thread. The longest pause of the answering thread fell from 225 to 18 ms, and during a question of 200 Chinese characters from 416 to 3 ms. A thread that gives no answer for 30 seconds is ended, and the search matches words. The command line has no second caller and does everything on one thread.
+**Other calls go on meanwhile.** With the model on its own thread, 120 memories and the questions of set B, a search took 34 ms (median; 53 ms at the 95th percentile), against 31 and 60 ms when everything ran on the answering thread. The longest pause of the answering thread fell from 225 to 18 ms, and during a question of 200 Chinese characters from 416 to 3 ms. A thread that gives no answer for 30 seconds is ended, and the search matches words. A client that closes the connection right after asking gets no answer, because the server ends first. The command line has no second caller, so it works out missing vectors on its own thread.
 
 Turning it on for 1,000 memories takes one to two minutes, once.
 
@@ -185,7 +185,7 @@ Turning it on for 1,000 memories takes one to two minutes, once.
 **So:**
 
 - **A proposal is not touched.** Its status, its reasons, its message and any question the node asks in the conversation are the same with and without a similar memory. `duplicate` still means an exact repeat the caller may read (§5.6). The model does not even run while the caller waits, so the time says nothing either.
-- **The owner sees it in two places.** Next to what waits for them, on the Review page and when they check an import: "You already have a memory about the same thing". And in a list of similar pairs among accepted memories (the page "Similar memories", or `pai-node memory similar`), closest first, from 0.60 up. A contradiction in that list is as useful to the owner as a repeat.
+- **The owner sees it in two places.** Next to what waits for them, on the Review page, when they check an import and in `queue list`: "You already have a memory about the same thing". And in a list of similar pairs among accepted memories (the page "Similar memories", or `pai-node memory similar`), closest first, from 0.60 up. A contradiction in that list is as useful to the owner as a repeat.
 - **The owner decides:** forget one; write one that replaces both, which counts as written and confirmed by them (§3.4); or keep both, and the pair is not shown again. There is no single step for the second yet.
 - Two memories in two slots are never a pair, in the list or beside a proposal: their keys say they are different things.
 
@@ -212,9 +212,9 @@ Listing the pairs takes 0.2 s for 1,000 memories and 4 to 20 s for 5,000, depend
 - **The test sets are small and invented:** 120 memories and 144 questions each, written by language models that saw neither the code nor each other's set. Real memories are messier, and a store of 5,000 has more near misses than one of 120. Differences of a few points between two models can be chance. Most questions were written to share no word with their answer (section 1), so the sets say little about everyday questions, for which search by words does better than here.
 - **It is not good at saying nothing.** Asked something no memory answers, it still returns about eight results on set B (today: 8.5). A floor strict enough to stay silent in 44% of these cases finds 76% of the right memories instead of 96%. We chose finding.
 - **Only English and Chinese** were tested.
-- **One computer.** Slower Macs, Windows and Linux were not tried. The built code ran inside the signed Mac app's own runtime (Electron 45.4, Node 24.22): installing the model, both threads, a search, the list of pairs and turning it off. The app itself was not rebuilt with this code.
+- **One computer.** Slower Macs, Windows and Linux were not tried. The built code ran inside the signed Mac app's own runtime (Electron 45.8, Node 24.24, the build of 0.1.0): installing the model, both threads, a search, the list of pairs and turning it off. The app itself was not rebuilt with this code.
 - **The download** was made once with `meaning on`, from Hugging Face, over one connection (9 seconds, both hashes right). The page's download was tried with the real files from a slowed-down site on the same computer, not from Hugging Face. Refusals of a wrong, a too large and a missing file are tested with made-up answers.
 - **Speed at 100 to 5,000 memories** was measured with random vectors of the right size, which take the same time to compare as real ones.
-- **No script repeats** the sqlite-vec test, the package sizes, the memory of `serve`, the pauses an agent sees, the comparison with and without the second thread, or the run inside the Mac app. They were done by hand.
+- **No script repeats** the sqlite-vec test, the package sizes, the memory of `serve`, the pauses an agent sees, the comparison with and without the second thread, the four trials of section 6, the processor time of the filling thread, the time for 500 rare characters, or the run inside the Mac app. They were done by hand.
 - **Search by words has ties.** Memories with equal scores come in an order that differs from run to run, which moves its figures by up to a point (34% or 33% in section 1).
 - **The model is the work of one author.** Its quality here is what we measured, not a reputation. Pinning and keeping a copy cover its disappearance, not a flaw we did not find.

@@ -5,9 +5,11 @@
 // revision and must have exactly the hash below; a file that does not is deleted unread. The files
 // hold numbers and a word list. Nothing in them is executed.
 import { createHash } from 'node:crypto';
-import { chmodSync, closeSync, copyFileSync, fsyncSync, mkdirSync, mkdtempSync, openSync, readdirSync, readSync, renameSync, rmSync, statSync, writeSync } from 'node:fs';
+import { chmodSync, closeSync, createReadStream, createWriteStream, fsyncSync, mkdirSync, mkdtempSync, openSync, readdirSync, readSync, renameSync, rmSync, statSync, writeSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { pipeline } from 'node:stream/promises';
 import { type Encoder, MODEL_FILE, openEncoder, VOCAB_FILE } from './encoder.ts';
+import { fileIdentity } from './onnx-file.ts';
 import { buildVocab } from './vocab.ts';
 
 export interface ModelFile {
@@ -67,6 +69,11 @@ export function isInstalled(home: string, spec: ModelSpec = MODEL): boolean {
   return kept(spec).every((f) => { try { return statSync(join(modelDir(home, spec), f.name)).size === f.bytes; } catch { return false; } });
 }
 
+/** Names the two installed files. Another model, or one written over, has another name. Undefined if they are not there. */
+export function installedAs(home: string, spec: ModelSpec = MODEL): string | undefined {
+  return isInstalled(home, spec) ? kept(spec).map((f) => fileIdentity(join(modelDir(home, spec), f.name))).join(' ') : undefined;
+}
+
 /** Whether both files can be read and are exactly the expected ones. Takes a moment. */
 export function isIntact(home: string, spec: ModelSpec = MODEL): boolean {
   return isInstalled(home, spec) && kept(spec).every((f) => { try { return sha256File(join(modelDir(home, spec), f.name)) === f.sha256; } catch { return false; } });
@@ -96,6 +103,11 @@ function lastWrite(dir: string): number {
   return Math.max(...[dir, ...readdirSync(dir).map((n) => join(dir, n))].map((p) => statSync(p).mtimeMs));
 }
 
+/** Removes what an install left behind whose process ended in the middle. A younger folder may belong to one that is still at work. */
+export function removeLeftovers(home: string, spec: ModelSpec = MODEL): void {
+  for (const old of leftovers(home, spec)) try { if (Date.now() - lastWrite(old) > 60 * 60 * 1000) rmSync(old, { recursive: true, force: true }); } catch { /* it is gone */ }
+}
+
 async function download(file: ModelFile, target: string, get: typeof fetch, onProgress?: (bytes: number) => void, signal?: AbortSignal): Promise<void> {
   // The request says nothing about the user, the node or its version.
   const res = await get(file.url, { headers: { 'user-agent': 'pai-node' }, ...(signal && { signal }) })
@@ -115,10 +127,21 @@ async function download(file: ModelFile, target: string, get: typeof fetch, onPr
   }
 }
 
-function copy(from: string, to: string): void {
+/** Copies a piece at a time, so that `signal` can stop it. */
+async function copy(from: string, to: string, file: ModelFile, onProgress?: (bytes: number) => void, signal?: AbortSignal): Promise<void> {
   try {
-    copyFileSync(from, to);
+    const source = statSync(from);
+    // A pipe, for example, might never end.
+    if (!source.isFile() || source.size !== file.bytes) throw new ModelError(`${file.name} is not the expected file. Nothing was installed.`);
+    const counted = async function* (pieces: AsyncIterable<Buffer>): AsyncGenerator<Buffer> {
+      for await (const piece of pieces) {
+        onProgress?.(piece.length);
+        yield piece;
+      }
+    };
+    await pipeline(createReadStream(from, { highWaterMark: 1 << 20 }), counted, createWriteStream(to, { mode: 0o600 }), { ...(signal && { signal }) });
   } catch (err) {
+    if (err instanceof ModelError) throw err;
     throw new ModelError(`Cannot copy ${from} (${(err as NodeJS.ErrnoException).code ?? 'unexpected error'}). Nothing was changed.`);
   }
 }
@@ -128,20 +151,19 @@ function copy(from: string, to: string): void {
  * holds the two files (`from`), checks both hashes, and makes the vocabulary
  * file. Everything happens in a folder that belongs to this call alone and is
  * renamed at the end, so a model is either there completely or not at all. A
- * model that is there but damaged is replaced. `signal` stops a download; what
- * it brought so far is removed. Returns false if the model was already there.
+ * model that is there but damaged is replaced. `signal` stops it; what it
+ * brought so far is removed. Returns false if the model was already there.
  */
 export async function installModel(home: string, opts: { from?: string; spec?: ModelSpec; fetch?: typeof fetch; onProgress?: (bytes: number) => void; signal?: AbortSignal } = {}): Promise<boolean> {
   const spec = opts.spec ?? MODEL;
   if (isIntact(home, spec)) return false;
   const dir = modelDir(home, spec);
   mkdirSync(dirname(dir), { recursive: true, mode: 0o700 });
-  // What a stopped install left behind. A younger folder may belong to one that is still at work.
-  for (const old of leftovers(home, spec)) try { if (Date.now() - lastWrite(old) > 60 * 60 * 1000) rmSync(old, { recursive: true, force: true }); } catch { /* it is gone */ }
+  removeLeftovers(home, spec);
   const staging = mkdtempSync(`${dir}.new-`);
   try {
     for (const file of [spec.files.tokenizer, spec.files.model]) {
-      if (opts.from !== undefined) copy(join(opts.from, file.name), join(staging, file.name));
+      if (opts.from !== undefined) await copy(join(opts.from, file.name), join(staging, file.name), file, opts.onProgress, opts.signal);
       else await download(file, join(staging, file.name), opts.fetch ?? fetch, opts.onProgress, opts.signal);
       opts.signal?.throwIfAborted();
       check(staging, file);

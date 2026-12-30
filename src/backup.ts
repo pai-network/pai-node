@@ -400,7 +400,10 @@ export function restoreArchive(store: Store, archive: BackupArchive): RestoreSum
       }
     }
     // Only if both came back accepted: a newer backup may have made one of them a tombstone.
-    for (const [a, b] of state?.kept_apart ?? []) store.keepApart(a, b);
+    const pairs: unknown = state?.kept_apart;
+    for (const pair of Array.isArray(pairs) ? pairs : []) {
+      if (Array.isArray(pair) && typeof pair[0] === 'string' && typeof pair[1] === 'string') store.keepApart(pair[0], pair[1]);
+    }
     for (const r of state?.forget_requests ?? []) store.putForgetRequest(r);
     for (const e of state?.forget_events ?? []) store.recordForgetEvent(e.principal, e.at_ms);
     for (const { at, ...entry } of archive.audit) {

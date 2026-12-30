@@ -358,9 +358,9 @@ Open the Memories page.
 
 ### Search by meaning
 
-Without it, an assistant finds a memory by the words in it: "coffee" does not find "espresso", and an English question does not find a memory written in Chinese. With it, assistants find a memory by what it means. It is off until you turn it on.
+Without it, an assistant finds a memory by the words in it: "coffee" does not find "espresso", and an English question does not find a memory written in Chinese. With it, assistants find a memory by what it means. It is off until you turn it on. It is not in version 0.1.0; it comes with the one after.
 
-**Turn it on.** On the Memories page, in the card "Search by meaning", click "Turn on…". The page shows the model's name, size (about 164 MB), license and source, and downloads it only after your yes. The site it comes from sees your IP address, and nothing else about you. If you already have the model's two files, tick "I already have the model's files" and give the folder; nothing is downloaded then.
+**Turn it on.** On the Memories page, in the card "Search by meaning", click "Turn on…". (The card appears once you have a memory.) The page shows the model's name, size (about 164 MB), license and source, and downloads it only after your yes. The site it comes from sees your IP address, and nothing else about you. If you already have the model's two files, open "I already have the model's files" and give the folder; nothing is downloaded then.
 
 - The model runs on this computer. No memory and no question leaves it for this.
 - Afterwards the node works through the memories you have, one to two minutes for 1,000 of them. Until most are done, assistants find a memory by its words.
@@ -369,11 +369,11 @@ Without it, an assistant finds a memory by the words in it: "coffee" does not fi
 
 **Similar memories.** While it is on, the card has the button "Similar memories". Each pair on that page is about the same thing. The two may say the same, or contradict each other, or one is out of date: the node cannot tell, so it changes nothing by itself. "Forget this one" erases one of them. "Keep both" leaves them, and the pair is not shown again. To replace both with a better sentence, add that as a new memory and forget the two.
 
-The same note, "You already have a memory about the same thing", appears on the Review page and when you check an import. No assistant is told.
+A note, "You already have a memory about the same thing", appears on the Review page and when you check an import. No assistant is told.
 
 **Turn it off.** "Turn off" deletes the model and everything it worked out from your memories. The memories stay.
 
-Command line: `meaning on`, `meaning off`, `meaning status`, `memory similar`.
+Command line: `meaning on`, `meaning off`, `meaning status`, `memory similar`, `memory keep-apart`. `queue list` shows the note too.
 
 ### Categories
 
@@ -620,7 +620,7 @@ Restore on another computer and tick "The old computer was stolen" ([section 11]
 Search by meaning is on, but its model is not on this computer or its file is damaged. This is normal after a restore. Click "Get the model again…". Nothing is lost: until then assistants find a memory by its words.
 
 **The model could not be downloaded.**
-The page says why. Nothing was changed, so you can simply try again. If this computer cannot reach the site, download `model.onnx` and `tokenizer.json` on another one, copy them over, and choose "I already have the model's files". The node checks them, so a wrong or damaged file is refused.
+The page says why. Nothing was changed, so you can simply try again. If this computer cannot reach the site, download `onnx/model.onnx` and `tokenizer.json` on another one, from the address shown as "Source". Put both into one folder, copy it over, open "I already have the model's files" and give that folder. The node checks them, so a wrong or damaged file is refused.
 
 **A backup failed.**
 Most likely the backup folder is missing or cannot be written to (an external disk that is not plugged in, for example). Save the folder again on the Backups page, or click "Back up now" to see the error. The node tries again by itself once a minute.
