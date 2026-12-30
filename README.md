@@ -23,10 +23,10 @@ It implements most of the **Core node** profile of [PAI Protocol 0.1](https://gi
 
 ## Quickstart (about five minutes)
 
-**1. Install**, one of three ways:
+**1. Install**, one of three ways. Until 0.1.0 is released, only the third works:
 
-- **The Mac app** (Apple silicon, macOS 13 or later): download the disk image from [Releases](https://github.com/pai-network/pai-node/releases) and drag PAI to Applications. It needs nothing else, and the rest of this quickstart happens in its window; the [guide](docs/GUIDE.md) walks through it.
-- **The npm package**, on any system with Node.js 24 or later:
+- **The Mac app** (Apple silicon, macOS 13 or later; available with 0.1.0, which is not released yet): download the disk image from [Releases](https://github.com/pai-network/pai-node/releases) and drag PAI to Applications. It needs nothing else, and the rest of this quickstart happens in its window; the [guide](docs/GUIDE.md) walks through it.
+- **The npm package** (available with 0.1.0, which is not released yet), on any system with Node.js 24 or later:
 
   ```bash
   npm install -g pai-node
