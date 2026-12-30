@@ -253,7 +253,7 @@ The reasons of a `purge`: `deleted` (forgotten, or replaced by a newer version),
 
 The SDK also enforces three rules on its own, without waiting for the node and without needing the relay: a memory past its `valid_until` is not returned any more, a grant that has run out no longer covers anything, and a cache that is no longer current (7 days, see `cache_stale`) is not used at all. The 7 days are measured with your own clock: keep it right. A clock that reads more than five minutes before the last message's time makes the cache count as not current, because its age can no longer be told. `memories()`, `search()` and `context()` apply both at the moment you call them; the matching `purge` event comes with the next `sync()`.
 
-**How often to sync.** At the start of every conversation, so that a forgotten memory is not used; and at least every 24 hours while your service runs, so that deletions do not wait for the next conversation.
+**How often to sync.** At the start of every conversation, so that a forgotten memory is not used; and at least every 24 hours while your service runs, so that deletions do not wait for the next conversation. The SDK has no timer of its own: when your product calls `sync()` on one, add a random part to every wait, for example between one and two times the interval. Otherwise all your units, started or reconnected in the same moment, ask the relay in the same moment too.
 
 ## 7. Using memory in a prompt
 
