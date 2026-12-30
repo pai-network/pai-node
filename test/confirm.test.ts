@@ -117,6 +117,100 @@ describe('confirming a proposal in the conversation', () => {
   });
 });
 
+describe('an assistant marked "review everything" (always ask)', () => {
+  const run = (t: ReturnType<typeof makeNode>, a: { key: string }, tool: string, args: object) => t.node.callTool(t.node.authenticate(a.key), tool, args, { canAsk: true }) as any;
+
+  it('is never asked in its own conversation: every proposal waits in the queue', () => {
+    const t = makeNode();
+    const a = t.agent('New assistant', high);
+    t.owner.setAlwaysAsk(a.principal.id, true);
+    // One that a grant would accept by itself, and one that would be asked about.
+    const tea = run(t, a, 'memory_propose', { category: 'preference.food', content: 'The user likes tea.' });
+    const manager = run(t, a, 'memory_propose', MANAGER);
+    for (const r of [tea, manager]) {
+      assert.ok(!(r instanceof AskOwner), 'no question goes to the client');
+      assert.equal(r.status, 'pending');
+      assert.ok(r.reasons.includes('owner_review'));
+    }
+    assert.equal(t.owner.queue().pending.length, 2);
+    assert.deepEqual(t.owner.listMemories().filter((m) => m.status === 'accepted'), [], 'nothing was stored');
+    // Off again: the node asks as before.
+    t.owner.setAlwaysAsk(a.principal.id, false);
+    assert.ok(run(t, a, 'memory_propose', { ...MANAGER, content: "The user's manager is Bo." }) instanceof AskOwner);
+  });
+
+  it('is not asked about forgetting another source\'s memory either', () => {
+    const t = makeNode();
+    const writer = t.agent('Writer', [rw('preference.*')]);
+    const reader = t.agent('Reader', [{ category: 'preference.*', actions: ['read'] }]);
+    const m = t.call(writer, 'memory_propose', { category: 'preference.food', content: 'The user likes tea.' });
+    t.owner.setAlwaysAsk(reader.principal.id, true);
+    const r = run(t, reader, 'memory_forget', { id: m.id });
+    assert.ok(!(r instanceof AskOwner));
+    assert.equal(r.status, 'pending');
+    assert.equal(t.owner.queue().forgets.length, 1);
+    assert.equal(t.call(writer, 'memory_get', { id: m.id }).memory.id, m.id, 'still there');
+  });
+
+  it('cannot answer a question that was asked before the owner set the mark, also after the mark is off again', () => {
+    const t = makeNode();
+    const a = t.agent('A', high);
+    const asked = t.ask(a, 'memory_propose', MANAGER);
+    t.owner.setAlwaysAsk(a.principal.id, true);
+    const yes = { action: 'accept', confirm: true } as const;
+    const late = t.answer(a, 'memory_propose', MANAGER, asked, yes);
+    assert.equal(late.status, 'pending', 'the normal result, as if the question had been dismissed');
+    t.owner.setAlwaysAsk(a.principal.id, false);
+    assert.equal(t.answer(a, 'memory_propose', MANAGER, asked, yes).status, 'pending', 'the question was closed for good');
+    assert.equal(t.owner.queue().pending.length, 1, 'one item, still in the queue for the owner');
+    assert.deepEqual(t.owner.listMemories().filter((m) => m.status === 'accepted'), []);
+  });
+
+  it('cannot answer a forget question that was asked before the mark either', () => {
+    const t = makeNode();
+    const writer = t.agent('Writer', [rw('preference.*')]);
+    const reader = t.agent('Reader', [{ category: 'preference.*', actions: ['read'] }]);
+    const m = t.call(writer, 'memory_propose', { category: 'preference.food', content: 'The user likes tea.' });
+    const asked = t.ask(reader, 'memory_forget', { id: m.id });
+    t.owner.setAlwaysAsk(reader.principal.id, true);
+    const yes = { action: 'accept', confirm: true } as const;
+    assert.equal(t.answer(reader, 'memory_forget', { id: m.id }, asked, yes).status, 'pending');
+    t.owner.setAlwaysAsk(reader.principal.id, false);
+    assert.equal(t.answer(reader, 'memory_forget', { id: m.id }, asked, yes).status, 'pending');
+    assert.equal(t.call(writer, 'memory_get', { id: m.id }).memory.id, m.id, 'still there');
+    assert.equal(t.owner.queue().forgets.length, 1);
+  });
+
+  it('still acts at once where no question was ever needed: its own memory, or a forget grant', () => {
+    const t = makeNode();
+    const a = t.agent('A', [{ category: 'preference.*', actions: ['read', 'propose', 'forget'] }]);
+    const b = t.agent('B', [rw('preference.*')]);
+    const m = t.call(b, 'memory_propose', { category: 'preference.food', content: 'The user likes tea.' });
+    t.owner.setAlwaysAsk(a.principal.id, true);
+    assert.deepEqual(run(t, a, 'memory_forget', { id: m.id }).reasons, ['forget_grant']);
+  });
+
+  it('a question closed by turning the chat questions off stays closed when they are turned on again', () => {
+    const t = makeNode();
+    const a = t.agent('A', high);
+    const asked = t.ask(a, 'memory_propose', MANAGER);
+    t.owner.setConfirmInConversation(a.principal.id, false);
+    t.owner.setConfirmInConversation(a.principal.id, true);
+    assert.equal(t.answer(a, 'memory_propose', MANAGER, asked, { action: 'accept', confirm: true }).status, 'pending');
+    assert.deepEqual(t.owner.listMemories().filter((m) => m.status === 'accepted'), []);
+  });
+
+  it('reads the mark as it is now, not as the caller last saw it', () => {
+    const t = makeNode();
+    const a = t.agent('A', high);
+    const before = t.node.authenticate(a.key);
+    t.owner.setAlwaysAsk(a.principal.id, true);
+    const r = t.node.callTool(before, 'memory_propose', MANAGER, { canAsk: true }) as any;
+    assert.ok(!(r instanceof AskOwner));
+    assert.equal(r.status, 'pending');
+  });
+});
+
 describe('confirming a forget in the conversation', () => {
   function seeded() {
     const t = makeNode();

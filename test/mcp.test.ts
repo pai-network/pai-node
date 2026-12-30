@@ -324,6 +324,13 @@ describe('MCP over stdio', () => {
       const quiet = unwrap('memory_propose', await client.callTool({ name: 'memory_propose', arguments: { ...manager, content: "The user's manager is Di." } }));
       assert.equal(quiet.status, 'pending');
       assert.equal(seen.length, 5, 'no further question was asked');
+      // Nor is anything asked of an agent whose every proposal the owner reviews.
+      node.owner.setConfirmInConversation('Writer', true);
+      node.owner.setAlwaysAsk('Writer', true);
+      const reviewed = unwrap('memory_propose', await client.callTool({ name: 'memory_propose', arguments: { ...manager, content: "The user's manager is Eli." } }));
+      assert.equal(reviewed.status, 'pending');
+      assert.ok(reviewed.reasons.includes('owner_review'));
+      assert.equal(seen.length, 5, 'an always-ask agent gets the plain result, with no question');
       node.store.close();
     });
   }

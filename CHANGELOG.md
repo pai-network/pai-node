@@ -14,6 +14,7 @@ Everything below ships as 0.1.0, the first release. It implements [PAI Protocol 
 - Grants per assistant: which categories it may read, propose to or forget in, and up to which sensitivity. Health, finance and identity are never covered by a wildcard.
 - Write checks on every proposal. Instructions aimed at an AI, secrets and payment details are quarantined. Content that reads as health, finance or identity information waits for you, whatever category it was filed under. So does a proposal that conflicts with another source or would replace a memory you confirmed.
 - A full history for each memory, an audit log, and forgetting that erases the content and leaves only a marker.
+- Confirming in the conversation, where the client supports MCP elicitation. Never for an assistant you marked "Review everything it proposes": its proposals wait on the Review page only.
 
 ### For the owner
 
