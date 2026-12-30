@@ -49,6 +49,19 @@ const UPLINK_PAGES_PER_TICK = 10;
 const HANDLED = new Set(['processed', 'processed_late', 'answered_again', 'too_old', 'duplicate', 'buffered', 'unpair_confirmed']);
 const POISON_ATTEMPTS = 3;
 const IDLE_RETRY_MS = 10 * 60_000;
+/** The wait before the `listen` stream is opened again: this long at first, doubling up to the longest. */
+const RECONNECT_FIRST_MS = 2000;
+const RECONNECT_LONGEST_MS = 60_000;
+
+/**
+ * A wait with its random part: from the given time up to twice as long. When a
+ * relay restarts, every node loses its stream in the same moment; without this
+ * they would all come back in the same moment too. It is never shorter than
+ * asked, so two requests are never signed for the same second.
+ */
+export function reconnectDelay(waitMs: number, random: () => number = Math.random): number {
+  return Math.round(waitMs * (1 + random()));
+}
 
 /** Whether an error says the store was locked by another process, rather than that something is wrong. */
 function isBusy(err: unknown): boolean {
@@ -385,21 +398,24 @@ export class LinkWorker {
   }
 
   private async listenLoop(signal: AbortSignal): Promise<void> {
-    let wait = 2000;
+    let wait = RECONNECT_FIRST_MS;
     while (!signal.aborted) {
+      const opened = performance.now();
       try {
         if (this.link.config() && this.status.active && this.inboxReady) {
           const config = this.link.config()!;
-          await this.relay().listen(config.inbox, this.link.signingKey().privateKey, () => { this.wantFetch = true; wait = 2000; this.soon(); }, signal);
+          await this.relay().listen(config.inbox, this.link.signingKey().privateKey, () => { this.wantFetch = true; wait = RECONNECT_FIRST_MS; this.soon(); }, signal);
         }
       } catch { /* reconnect below */ }
       if (signal.aborted) return;
+      // A stream that lasted was a working one: the relay restarted or ended it in turn, and the waiting begins anew.
+      if (performance.now() - opened >= RECONNECT_LONGEST_MS) wait = RECONNECT_FIRST_MS;
       await new Promise<void>((resolve) => {
-        const t = setTimeout(resolve, wait);
+        const t = setTimeout(resolve, reconnectDelay(wait));
         t.unref();
         signal.addEventListener('abort', () => { clearTimeout(t); resolve(); }, { once: true });
       });
-      wait = Math.min(wait * 2, 60_000);
+      wait = Math.min(wait * 2, RECONNECT_LONGEST_MS);
     }
   }
 

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import { b64u, randomBytes, utf8 } from '../src/crypto.ts';
-import { DROP_LIFETIME_MS, INBOX_IDLE_MS, MESSAGE_RETENTION_MS, Relay, type RelayLimits } from '../src/relay/server.ts';
+import { DROP_LIFETIME_MS, FETCH_TIME_PRECISION_MS, INBOX_IDLE_MS, MESSAGE_RETENTION_MS, Relay, type RelayLimits } from '../src/relay/server.ts';
 import { newInboxId } from '../src/wire/base32.ts';
 import { ENVELOPE_SIZES, sealEnvelope } from '../src/wire/envelope.ts';
 import { relayAuthHeader } from '../src/wire/relay-auth.ts';
@@ -179,6 +179,8 @@ describe('relay: listen', () => {
     await stream;
 
     // A second listener opened later hears about the waiting message without a new delivery.
+    // A second later, as every client's reconnect is: the signature of the first stream opens no other.
+    b.advance(1000);
     const stop2 = new AbortController();
     waiting = next();
     const stream2 = b.client.listen(id, key.privateKey, () => { events++; wake?.(); }, stop2.signal).catch(() => undefined);
@@ -195,7 +197,10 @@ describe('relay: listen', () => {
     const id = newInboxId();
     await b.client.createInbox(id, key);
     const stop = new AbortController();
-    const streams = [0, 1, 2].map(() => b.client.listen(id, key.privateKey, () => undefined, stop.signal).catch(() => undefined));
+    const streams = [0, 1, 2].map(() => {
+      b.advance(1000);
+      return b.client.listen(id, key.privateKey, () => undefined, stop.signal).catch(() => undefined);
+    });
     await Promise.race([streams[0], new Promise((r) => setTimeout(r, 1000))]);
     assert.equal(b.relay.stats().listeners, 2);
     stop.abort();
@@ -248,9 +253,9 @@ describe('relay: retention (spec 8.2)', () => {
       await b.client.deliver(id, envelope());
       b.advance(MESSAGE_RETENTION_MS - 60_000);
       await b.client.deliver(id, envelope());
-      assert.equal(b.relay.sweep().messages, 0);
+      assert.equal((await b.relay.sweep()).messages, 0);
       b.advance(120_000);
-      assert.equal(b.relay.sweep().messages, 1);
+      assert.equal((await b.relay.sweep()).messages, 1);
       assert.equal((await b.client.fetchMessages(id, key.privateKey)).messages.length, 1);
       assert.equal(b.relay.stats().bytes, 1072);
 
@@ -259,7 +264,10 @@ describe('relay: retention (spec 8.2)', () => {
       b.advance(INBOX_IDLE_MS - 60_000);
       await b.client.fetchMessages(id, key.privateKey); // the first inbox is still in use
       b.advance(120_000);
-      assert.equal(b.relay.sweep().inboxes, 1);
+      // The time of a fetch is recorded to the hour, so an idle inbox gets one hour more than its 90 days, never less.
+      assert.equal((await b.relay.sweep()).inboxes, 0);
+      b.advance(FETCH_TIME_PRECISION_MS);
+      assert.equal((await b.relay.sweep()).inboxes, 1);
       assert.equal(b.relay.stats().inboxes, 1);
       assert.equal(await status(() => b.client.deliver(idle, envelope())), 404);
     } finally {

@@ -140,7 +140,7 @@ The flows below use the cloud placement. The app and hardware placements are the
 - **A node that has been replaced sends nothing.** Once the node finds a backup under a newer certificate in its backup folder, the worker neither fetches nor sends (§10.3).
 - **The record of what was sent says nothing about content.** It holds keyed stamps, the number of rows is sealed with the stream state, and deletion rows carry a MAC, so editing the file is noticed or has no effect.
 
-The relay (`src/relay`) is one process with one data file: the eight requests of §8.2, the four envelope lengths, retention, drops handed out once, and limits per client, per inbox and in total. It speaks plain HTTP behind a TLS terminator. Clients accept `https` relay addresses only.
+The relay (`src/relay`) is one process with one data file: the eight requests of §8.2, the four envelope lengths, retention, drops handed out once, and limits per client, per inbox and in total. It speaks plain HTTP behind a TLS terminator. Clients accept `https` relay addresses only. What it keeps, its limits and how to run one are in [RELAY.md](RELAY.md).
 
 ## 6. The device SDKs
 

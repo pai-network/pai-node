@@ -208,7 +208,7 @@ These parts are in this repository:
 | Part | Where | Run it |
 |---|---|---|
 | Node side: node keys and certificate, pairing, streams, the Devices page | `src/link/` | Part of the node. Devices sync while the interface, the desktop app or `node dist/cli.js run` is running. A server that an AI client started (`serve`) also passes messages on, every few seconds, when none of those is running. |
-| Relay | `src/relay/` | `node dist/relay/cli.js --data relay.db --port 4725`. It speaks plain HTTP; put a TLS terminator in front. |
+| Relay | `src/relay/` | `node dist/relay/cli.js --data relay.db --port 4725`. It speaks plain HTTP; put a TLS terminator in front. One that others can reach needs more: `--help` lists the options, and [docs/RELAY.md](docs/RELAY.md) says what a relay keeps, its limits and how to run one. |
 | Device SDK (TypeScript) and a simulated device | `src/device/` | `node dist/device/sim.js --state ring.json pair --qr "pai-pair:…" --ask "schedule.*:read,propose"` |
 | Device SDK (Python) | `sdk/python/` | `pip install -e sdk/python`; see its [README](sdk/python/README.md) |
 | Device SDK (Dart, for Flutter apps) | `sdk/dart/` | A path dependency for now; see its [README](sdk/dart/README.md) |
