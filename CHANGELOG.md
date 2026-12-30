@@ -4,7 +4,9 @@ What changed in each release of the PAI home node, for people who run it. The fo
 
 ## [Unreleased]
 
-Everything below ships as 0.1.0, the first release. It implements [PAI Protocol 0.1](https://github.com/pai-network/pai-protocol).
+## [0.1.0] - 2026-12-30
+
+The first release. It implements [PAI Protocol 0.1](https://github.com/pai-network/pai-protocol).
 
 ### The node
 
