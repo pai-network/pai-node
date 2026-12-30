@@ -274,6 +274,8 @@ class PaiDevice:
             # because every call that changes it is the one operation in progress.
             self._net(self._storage.save, snapshot)
         except StaleStateError:
+            # Put back first: if the reload fails too, the next save must be refused as this one was.
+            st["rev"] = previous
             self._state = self._loaded()
             self._inbox_ready = False
             raise DeviceError("Another instance is working with this stored state. This one has reloaded it; there must be only one.") from None

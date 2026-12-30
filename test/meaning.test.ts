@@ -408,6 +408,48 @@ describe('forgetting and vectors', () => {
   });
 });
 
+describe('the triggers that tie vectors to memories', () => {
+  const TRIGGERS = ['kept_apart_follows', 'kept_apart_follows_delete', 'vectors_follow_delete', 'vectors_follow_insert', 'vectors_follow_update'];
+  const triggers = (store: Store): string[] => (store.db.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' ORDER BY name").all() as { name: string }[]).map((r) => r.name);
+
+  it('come back when the store is opened, if one is missing, and the vectors are made anew', async () => {
+    for (const lost of TRIGGERS) {
+      const [path, keys] = [newPath(), deriveKeys(randomBytes(32))];
+      const t = await on({ path, keys });
+      const [gone, kept] = [add(t, 'The user drinks espresso.'), add(t, 'The user has a dog.')];
+      await t.node.meaning!.fill();
+      t.store.db.exec(`DROP TRIGGER ${lost}`);
+      t.owner.forget(gone);
+      t.store.close();
+      const again = await on({ path, keys });
+      assert.deepEqual(triggers(again.store), TRIGGERS, lost);
+      assert.deepEqual(vectorIds(again), [], 'a vector may have outlived its memory while the trigger was gone');
+      assert.equal(await again.node.meaning!.fill(), 1);
+      assert.deepEqual(vectorIds(again), [kept]);
+      again.store.close();
+      const third = await on({ path, keys });
+      assert.deepEqual(vectorIds(third), [kept], 'a complete store keeps them');
+      third.store.close();
+    }
+  });
+
+  it('are added to a store that version 0.1.0 made', async () => {
+    const [path, keys] = [newPath(), deriveKeys(randomBytes(32))];
+    const old = makeNode({ path, keys });
+    const [dog, train] = [add(old, 'The user has a dog.'), add(old, 'The user takes the train.')];
+    // What 0.1.0 did not have.
+    for (const name of TRIGGERS) old.store.db.exec(`DROP TRIGGER ${name}`);
+    for (const name of ['vectors', 'kept_apart']) old.store.db.exec(`DROP TABLE ${name}`);
+    old.store.close();
+    const t = await on({ path, keys });
+    assert.deepEqual(triggers(t.store), TRIGGERS);
+    assert.equal(await t.node.meaning!.fill(), 2);
+    t.owner.forget(dog);
+    assert.deepEqual(vectorIds(t), [train]);
+    t.store.close();
+  });
+});
+
 describe('backups and vectors', () => {
   it('a backup holds no vector; after a restore, search matches words until the model is there, and then only what was restored gets one', async () => {
     const t = await on();

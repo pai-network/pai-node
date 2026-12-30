@@ -19,6 +19,7 @@
     "assistant",
     "local-first"
   ],
+  "mcpName": "io.github.pai-network/pai-node",
   "private": true,
   "type": "module",
   "engines": {
@@ -42,7 +43,7 @@
   "scripts": {
     "sync:protocol": "node scripts/sync-protocol.mjs",
     "build": "node scripts/sync-protocol.mjs --if-available && tsc -p tsconfig.build.json",
-    "prepack": "node scripts/sync-protocol.mjs --check && tsc -p tsconfig.build.json",
+    "prepack": "node scripts/sync-protocol.mjs --check && node scripts/clean-dist.mjs && tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "node --test --test-reporter=spec \"test/**/*.test.ts\"",
     "start": "node dist/cli.js serve",

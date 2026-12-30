@@ -120,6 +120,17 @@ void main() {
     expect(await storage.load(), {'rev': 2});
   });
 
+  test('a half-written copy of a process that died is removed, and nobody else\'s', () async {
+    final storage = FileStorage(path);
+    await storage.save({'rev': 1});
+    final left = File('$path.99999.tmp')..writeAsStringSync('keys');
+    // Another user's state, whose name begins the same way: that one is being written at this moment.
+    final others = File('$path.smith.99999.tmp')..writeAsStringSync('keys');
+    await storage.save({'rev': 2});
+    expect(left.existsSync(), isFalse);
+    expect(others.existsSync(), isTrue);
+  });
+
   test('a refused or failed save leaves the old state whole', () async {
     final storage = FileStorage(path);
     await storage.save({'rev': 1, 'keep': true});

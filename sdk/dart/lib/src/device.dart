@@ -246,6 +246,8 @@ class PaiDevice {
       // A copy goes to the storage: one that keeps the object must not see later changes made in place.
       await _storage.save(_clone(_state));
     } on StaleStateError {
+      // Put back first: if the reload fails too, the next save must be refused as this one was.
+      _state['rev'] = previous;
       _state = await _loaded(_storage);
       _inboxReady = false;
       throw DeviceError('Another instance is working with this stored state. This one has reloaded it; there must be only one.');

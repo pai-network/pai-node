@@ -23,6 +23,19 @@ class Files(unittest.TestCase):
         self.assertEqual(stat.S_IMODE(os.stat(os.path.dirname(self.path)).st_mode), 0o700)
         self.assertEqual([n for n in os.listdir(os.path.dirname(self.path)) if n.endswith(".tmp")], [])
 
+    def test_a_half_written_copy_of_a_process_that_died_is_removed_and_nobody_elses(self):
+        storage = FileStorage(self.path)
+        storage.save({"rev": 1})
+        left = f"{self.path}.99999.tmp"
+        # Another user's state, whose name begins the same way: that one is being written at this moment.
+        others = f"{self.path}.smith.99999.tmp"
+        for name in (left, others):
+            with open(name, "w", encoding="utf-8") as handle:
+                handle.write("keys")
+        storage.save({"rev": 2})
+        self.assertFalse(os.path.exists(left))
+        self.assertTrue(os.path.exists(others))
+
     def test_accepts_only_the_next_revision(self):
         first, second = FileStorage(self.path), FileStorage(self.path)
         first.save({"rev": 1})
@@ -122,6 +135,50 @@ class Sqlite(unittest.TestCase):
                 t.join()
             self.assertEqual(len(won), 1, f"revision {rev}")
             self.assertEqual(SqliteStorage(self.path, "u").load(), {"rev": rev, "by": won[0]})
+
+    def _bytes_on_disk(self):
+        out = b""
+        for name in sorted(os.listdir(self.dir.name)):
+            with open(os.path.join(self.dir.name, name), "rb") as f:
+                out += f.read()
+        return out
+
+    def test_what_a_save_replaces_or_a_delete_removes_is_gone_from_the_files(self):
+        from pai_device.sqlite_storage import SqliteStorage
+        storage = SqliteStorage(self.path, "u")
+        other = SqliteStorage(self.path, "other")
+        other.save({"rev": 1, "note": "KEPT-TEXT"})
+        # Long enough to need overflow pages, which are freed when the row shrinks.
+        for rev, word in [(1, "FORGOTTEN-ONE"), (2, "FORGOTTEN-TWO")]:
+            storage.save({"rev": rev, "memories": [f"{word} {i} " + "x" * 300 for i in range(60)]})
+        self.assertTrue(b"FORGOTTEN-TWO" in self._bytes_on_disk())
+        storage.save({"rev": 3, "memories": []})
+        found = self._bytes_on_disk()
+        self.assertFalse(b"FORGOTTEN-ONE" in found, "replaced text is still in the files")
+        self.assertFalse(b"FORGOTTEN-TWO" in found, "replaced text is still in the files")
+        storage.save({"rev": 4, "memories": ["FORGOTTEN-THREE " + "y" * 9000]})
+        self.assertTrue(storage.delete())
+        found = self._bytes_on_disk()
+        self.assertFalse(b"FORGOTTEN-THREE" in found, "replaced text is still in the files")
+        self.assertTrue(b"KEPT-TEXT" in found)
+        self.assertEqual(other.load(), {"rev": 1, "note": "KEPT-TEXT"})
+
+    def test_it_says_so_when_another_reader_keeps_the_log_from_being_emptied(self):
+        import sqlite3
+        from pai_device.sqlite_storage import SqliteStorage
+        storage = SqliteStorage(self.path, "u")
+        storage.save({"rev": 1, "memories": ["FORGOTTEN-FOUR " + "z" * 9000]})
+        reader = sqlite3.connect(self.path, isolation_level=None)
+        self.addCleanup(reader.close)
+        reader.execute("BEGIN")
+        reader.execute("SELECT count(*) FROM pai_device_state").fetchall()
+        storage.save({"rev": 2, "memories": []})
+        self.assertFalse(storage.delete())
+        self.assertFalse(storage.finish_erasing())
+        self.assertIsNone(storage.load())
+        reader.execute("COMMIT")
+        self.assertTrue(storage.finish_erasing())
+        self.assertFalse(b"FORGOTTEN-FOUR" in self._bytes_on_disk(), "replaced text is still in the files")
 
     def test_a_device_works_on_it(self):
         from pai_device import PaiDevice

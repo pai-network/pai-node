@@ -4,9 +4,9 @@
 // Most cases build the "newer" backup by hand from a real one: that is exactly what another
 // implementation, or someone holding a stolen node's backup key, could have put in the folder.
 import assert from 'node:assert/strict';
-import { copyFileSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { describe, it } from 'node:test';
 import { restoreNode } from '../src/app.ts';
 import { type ArchivePrincipal, type BackupArchive, backupFileName, BackupError, decodeBackup, encodeBackup, OldBackupFormatError, readBackupHeader, scanBackupFolder, signedBackups } from '../src/backup.ts';
@@ -468,6 +468,32 @@ describe('restoring: grants and principals from newer backups (spec 10.3)', () =
 });
 
 describe('restoring: a newer backup that cannot be read (spec 10.3)', () => {
+  it('names a backup file whose header cannot be read, which may be the newest one', () => {
+    const b = base();
+    const forgot = newer(b, (a) => { a.memories = drop(a.memories, b.ids.tea); });
+    // Still syncing: only the first bytes have arrived, not even the whole header line.
+    writeFileSync(forgot, readFileSync(forgot).subarray(0, 20));
+    const plan = planRestore(b.dir, b.recoveryKey);
+    assert.deepEqual(plan.unreadable.map((u) => [u.path, u.seq, /cannot be read as a backup/.test(u.problem)]), [[forgot, undefined, true]]);
+    assert.equal(plan.chosen.path, b.first);
+    const target = home();
+    assert.throws(() => restoreNode(target, 'file', b.dir, b.recoveryKey, { approved: plan.token }), /cannot be read[\s\S]*could come back/);
+    assert.throws(() => readdirSync(target), /ENOENT/);
+    const r = restoreNode(target, 'file', b.dir, b.recoveryKey, { approved: plan.token, acceptUnreadable: true });
+    assert.ok(r.owner.listMemories().some((m) => m.id === b.ids.tea));
+    r.store.close();
+    // Leaving the file out is the other way to go on.
+    assert.deepEqual(planRestore(b.dir, b.recoveryKey, { exclude: [forgot] }).unreadable, []);
+    // An empty file of that name is named too.
+    writeFileSync(forgot, '');
+    assert.equal(planRestore(b.dir, b.recoveryKey).unreadable.length, 1);
+    // What is not a backup file is not: a hidden file, as macOS keeps beside files on some volumes, and a folder.
+    rmSync(forgot);
+    writeFileSync(join(b.dir, `._${basename(b.first)}`), 'Mac OS X        ');
+    mkdirSync(join(b.dir, 'folder.paibak'));
+    assert.deepEqual(planRestore(b.dir, b.recoveryKey).unreadable, []);
+  });
+
   it('tells the owner, and restores only on their confirmation, without what that backup records', () => {
     const b = base();
     const forgot = newer(b, (a) => { a.memories = drop(a.memories, b.ids.tea); });

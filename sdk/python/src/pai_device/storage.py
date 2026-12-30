@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from typing import Any
 
 from .device import StaleStateError
@@ -59,9 +60,10 @@ class FileStorage:
             # Written beside the file, forced to disk, then moved into place: a crash never leaves half a
             # state, and the state is on disk before the relay is told its messages arrived.
             # A process that died while saving left its half-written copy, keys included. Nobody else is writing now.
-            name = os.path.basename(self._path)
+            # Exactly the names made below: another user's file may begin with the whole name of this one.
+            leftover = re.compile(re.escape(os.path.basename(self._path)) + r"\.[0-9]+\.tmp")
             for other in os.listdir(folder):
-                if other.startswith(name + ".") and other.endswith(".tmp"):
+                if leftover.fullmatch(other):
                     try:
                         os.unlink(os.path.join(folder, other))
                     except OSError:

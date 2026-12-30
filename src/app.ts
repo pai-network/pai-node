@@ -1,6 +1,6 @@
 // Opening and creating a node on disk.
-import { existsSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, realpathSync, rmSync } from 'node:fs';
+import { delimiter, isAbsolute, join } from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { BackupError, restoreArchive, type RestoreSummary } from './backup.ts';
 import { setupRelay } from './certificate.ts';
@@ -174,6 +174,29 @@ export interface ServerCommand {
   args: string[];
   /** Variables the command needs besides the client key and the home, for example to make a desktop app's own runtime act as Node. */
   env?: Record<string, string>;
+}
+
+/**
+ * The path of the running Node to write into a launch configuration. `process.execPath` is the
+ * resolved file, which under a package manager sits in a folder named after the exact version
+ * (Homebrew: .../Cellar/node/24.1.0/bin/node) and is gone after the next upgrade. If a `node` on
+ * PATH is that same file, its path is the one that stays, so that one is returned. This is done
+ * for Homebrew's layout only: elsewhere a link on PATH can be the less lasting of the two (a
+ * version manager's per-shell folder, a "current" link that moves with the next switch), and a
+ * configuration must start this Node and no other.
+ */
+export function stableRuntime(execPath: string, pathEnv: string | undefined, exe = process.platform === 'win32' ? 'node.exe' : 'node'): string {
+  let real: string;
+  try { real = realpathSync(execPath); } catch { return execPath; }
+  if (!/[\\/]Cellar[\\/]/.test(real)) return execPath;
+  for (const dir of (pathEnv ?? '').split(delimiter)) {
+    if (!isAbsolute(dir)) continue;
+    const candidate = join(dir, exe);
+    try {
+      if (realpathSync(candidate) === real) return candidate;
+    } catch { /* not there */ }
+  }
+  return execPath;
 }
 
 /** The MCP launch configuration the owner pastes into a client, with that agent's client key. */

@@ -114,9 +114,12 @@ describe('the new-version notice', () => {
     }
   });
 
-  it('does not create the node\'s folder before the node exists', async () => {
+  it('asks nothing before the node exists, and does not create its folder', async () => {
+    // Without a folder the answer could not be noted, and every start would ask again.
     const home = join(tempHome(), 'not-yet');
-    assert.equal((await checkForUpdate({ home, current: '0.1.0', env: {}, fetch: fakeFetch(() => release('v9.0.0')).fetch }))?.version, '9.0.0');
+    const net = fakeFetch(() => release('v9.0.0'));
+    assert.equal(await checkForUpdate({ home, current: '0.1.0', env: {}, fetch: net.fetch }), undefined);
+    assert.equal(net.calls.length, 0);
     assert.equal(existsSync(home), false);
   });
 });
