@@ -1,0 +1,31 @@
+name: pai_phone_example
+description: "A small Flutter app that uses the PAI Dart device SDK."
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.13.1
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_secure_storage: ^11.2.0
+  mobile_scanner: ^7.5.1
+  path_provider: ^2.1.7
+  sodium: ^4.1.2+1
+  pai_device:
+    path: ../dart
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  integration_test:
+    sdk: flutter
+  # For test/controller_test.dart, which gives the app a folder and a key store on the computer.
+  flutter_secure_storage_platform_interface: ^2.1.1
+  path_provider_platform_interface: ^2.1.2
+  plugin_platform_interface: ^2.1.8
+
+flutter:
+  uses-material-design: true

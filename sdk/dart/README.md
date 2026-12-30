@@ -2,11 +2,11 @@
 
 The Device profile of PAI Protocol 0.1 for Dart and Flutter: pairing with a person's home node, the encrypted inbox, and the cache with its rules. It is what a maker's phone app uses to read and propose a user's PAI memory, for the app itself or for the hardware it speaks for (a ring, glasses, earbuds).
 
-It is a port of the TypeScript reference SDK in this repository (`src/device`) and behaves the same, message for message. The three SDKs (TypeScript, Python, Dart) keep their state in the same shape.
+It is a port of the TypeScript reference SDK in this repository (`src/device`) and behaves the same, message for message. All device SDKs in this repository (TypeScript, Python, Dart, Swift) keep their state in the same shape.
 
 **Read first:** [docs/INTEGRATING.md](../../docs/INTEGRATING.md) ([中文](../../docs/INTEGRATING.zh-CN.md)). It says what a product must do, explains every event, and shows how to test on your own machine. This file only covers the package.
 
-**Status:** pre-release, not published to pub.dev. There is no public relay yet, so this is for building and testing an integration, not for shipping one. It has been run on the Dart VM on macOS only; it has not yet been run inside a Flutter app on a phone.
+**Status:** pre-release, not published to pub.dev. There is no public relay yet, so this is for building and testing an integration, not for shipping one. It has been run on the Dart VM on macOS, and inside a Flutter app in the iOS Simulator and in an Android emulator. It has not yet been run on a physical phone. [`sdk/flutter-example`](../flutter-example/README.md) is that app: a small one that shows the whole integration, with steps for trying it on your own phone.
 
 ## Install
 
@@ -90,18 +90,21 @@ Options of `open`:
 
 Storage is any object that implements `DeviceStorage`: `load()` and `save(state)`. `save` must be durable when it completes, and must throw `StaleStateError` unless `state['rev']` is exactly one above the `rev` of what is stored: there is one live instance per stored state, and this check is what stops a second one from writing an old cache back. The guide's section 9 explains both rules.
 
-The state holds private keys. In a phone app, keep it where the platform protects it: for example the state encrypted in a file, with the encryption key in the Keychain or the Android Keystore. Two storages come with the package:
+The state holds private keys. In a phone app, keep it in a file that is encrypted, with the encryption key in the Keychain or the Android Keystore. Two storages come with the package:
 
 - `MemoryStorage`, for tests.
-- `FileStorage(path)`, for command-line tools and for trying things out. One file, written beside the old one, forced to disk and then moved into place, with the revision checked under a file lock. Its limits: it does not encrypt; the file is made readable by its owner only on macOS and Linux (on a phone it is as private as the app's own folder, and no more); Dart cannot force the folder to disk, so after a power failure the newest save may be missing; and its lock works between Dart processes only, so a file is used by one SDK at a time.
+- `FileStorage(path, key: ...)`: one file, written beside the old one, forced to disk and then moved into place, with the revision checked under a file lock. With a `key` of 32 bytes the file is encrypted (XChaCha20-Poly1305); without one it is not, which is for command-line tools and for trying things out. Its limits: the file is made readable by its owner only on macOS and Linux (on a phone it is as private as the app's own folder); Dart cannot force the folder to disk, so after a power failure the newest save may be missing; and its lock works between Dart processes only, so a file is used by one SDK at a time.
 
-**Size and speed.** Every save writes the whole state, and the SDK copies it once before handing it to the storage. A sync saves once per page of messages and once at its end. With a small cache this is not noticeable. The limits on what a node can make an end point hold are the same as in the server SDKs (50,000 memories, 64 MiB), and near them a sync takes several hundred milliseconds on a laptop and several times the cache in memory. An app keeps its cache small by asking only for the categories it uses, and calls `sync()` where a pause does no harm; running the SDK in its own isolate is the app's choice.
+`flutter-example/lib/phone_storage.dart` shows the rest of what a phone app needs: keeping the key with [`flutter_secure_storage`](https://pub.dev/packages/flutter_secure_storage), leaving the file out of backups (an old copy of the state must never come back over a newer one), and what to do when the file and the key do not belong together. `load` then throws `SealedStateError`: the state cannot be recovered, so delete the file and pair again.
+
+**Size and speed.** Every save writes the whole state, and the SDK copies it once before handing it to the storage. A sync saves once per page of messages and once at its end, and also at its start if something has run out, or if it is the first since the state was opened or since the relay answered 404. With a small cache this is not noticeable. The limits on what a node can make an end point hold are the same as in the server SDKs (50,000 memories, 64 MiB), and near them a sync takes several hundred milliseconds on a laptop and several times the cache in memory. Sealing the file makes such a save about two thirds longer. An app keeps its cache small by asking only for the categories it uses, and calls `sync()` where a pause does no harm; running the SDK in its own isolate is the app's choice.
 
 ## On a phone
 
 - Call `sync()` when the app comes to the front and when a conversation starts. An app that the system has suspended cannot sync; the rule that deletions arrive within a day is then met the next time the app runs. A product whose hardware keeps copies of memories must delete them when its app next learns of a `purge`.
+- iOS ends the connections of an app it suspends. A request that was open then fails when the app comes back, `sync()` reports `unreachable`, and the next `sync()` carries on. Nothing is lost.
 - Pairing by QR code: scan with any scanner package and pass the text to `pair`. The text starts with `pai-pair:`.
-- The pairing-code path (`code:`) runs a deliberately slow key derivation (Argon2id with 2 MiB of memory) on the calling isolate. It has not been timed on a phone.
+- The pairing-code path (`code:`) runs a deliberately slow key derivation (Argon2id with 2 MiB of memory) on the calling isolate. In the iOS Simulator on an Apple silicon Mac it took 2 to 24 milliseconds. It has not been timed on a phone.
 
 ## How it is checked
 
@@ -113,7 +116,7 @@ dart test
 
 | Tests | What they check |
 |---|---|
-| `test/wire_test.dart` | The wire layer against `test/vectors.json`: what the reference implementation computes for the same inputs. Canonical JSON (more than 1,600 cases, including numbers as ECMAScript writes them), encodings, envelopes the reference sealed, signatures, relay addresses and request signatures, what a pairing code derives, invitations, drops, requests, confirmations, declines, certificates, stream messages, dates, and the verdict of the reference's schema validator on 7,361 changed objects |
+| `test/wire_test.dart` | The wire layer against `test/vectors.json`: what the reference implementation computes for the same inputs. Canonical JSON (more than 1,600 cases, including numbers as ECMAScript writes them), encodings, envelopes the reference sealed, signatures, relay addresses and request signatures, what a pairing code derives, invitations, drops, requests, confirmations, declines, certificates, stream messages, dates, and the verdict of the reference's schema validator on 7,764 changed objects |
 | `test/device_test.dart` | The device's rules against a small node and a relay in memory: the same tests as the Python SDK's `tests/test_device.py` |
 | `test/relay_test.dart` | The relay client against local servers that misbehave |
 | `test/storage_test.dart` | `FileStorage` |
@@ -129,4 +132,4 @@ The schemas are read by a validator written for exactly the JSON Schema keywords
 
 ## Not in this SDK
 
-`listen` (it fetches when asked), keeping a connection to the relay open between requests (each request connects anew), device key rotation, following a node to another relay, the Device Passport, the device bridge, and a storage that uses the platform's key store. Browsers are not supported.
+`listen` (it fetches when asked), keeping a connection to the relay open between requests (each request connects anew), device key rotation, following a node to another relay, the Device Passport, and the device bridge. Browsers are not supported. The platform's key store is left to the app: it needs a Flutter plugin, and this package has none.

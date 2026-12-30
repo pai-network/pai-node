@@ -584,10 +584,10 @@ class PaiDevice {
   /// next sync().
   Future<void> handled(int token) => _exclusive(() async {
         final done = _eventsDone();
+        // An old token, or one that names nothing: there is nothing to confirm.
+        if (token <= done || _events.isEmpty) return;
         final wanted = token - done;
         final count = wanted < _events.length ? wanted : _events.length;
-        // An old token, or one that names nothing: there is nothing to confirm.
-        if (count <= 0) return;
         _events.removeRange(0, count);
         _state['events_done'] = done + count;
         if (_leaving) {
@@ -718,7 +718,9 @@ class PaiDevice {
         // What has run out is dropped first, and stored, whether or not the relay can be reached afterwards.
         final before = _events.length;
         _expire();
-        if (_events.length != before) await _save();
+        // An instance also saves before it creates its inbox on the relay, at its first sync and after a 404. If
+        // another instance has deleted that inbox in between, this one is refused here and does not bring it back.
+        if (_events.length != before || !_inboxReady) await _save();
         // A product that does not confirm events gets no new ones: nothing is fetched, so nothing piles up here.
         if (_tooManyPending()) return _pending('events_not_handled');
         final signPk = fromB64u(keys['sign_pk'] as String);

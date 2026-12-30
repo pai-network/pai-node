@@ -4,7 +4,7 @@ This guide is for the people who build an AI product (a ring, earbuds, glasses, 
 
 It follows PAI Protocol 0.1 (`pai-protocol` commit `e92b91a`). The protocol's specification is the authority; this guide explains how to meet it with the SDKs in this repository. The design behind it is in [DESIGN-devices.md](DESIGN-devices.md). A Chinese version is in [INTEGRATING.zh-CN.md](INTEGRATING.zh-CN.md).
 
-**Where things stand.** There are three SDKs: TypeScript and Python, for a service that runs on a server, and Dart, for Flutter apps. The Dart SDK has not yet been run inside an app on a phone. There is no SDK yet for native phone apps (Kotlin, Swift) or microcontrollers, and nobody operates a public relay yet. Today you can build and test an integration end to end on your own machines; you cannot ship it to users.
+**Where things stand.** There are five SDKs: TypeScript and Python, for a service that runs on a server; Dart, for Flutter apps; Swift, for native iOS and Mac apps; and Kotlin, for native Android apps and the JVM. The Dart and Swift SDKs have been run in the iOS Simulator, the Dart and Kotlin SDKs in an Android emulator, none of them yet on a physical phone. There is no SDK yet for microcontrollers, and nobody operates a public relay yet. Today you can build and test an integration end to end on your own machines; you cannot ship it to users.
 
 ## Contents
 
@@ -39,7 +39,7 @@ The PAI end point is whatever holds the keys and the cache. It can be in one of 
 | Placement | Fits | What the person sees | SDK |
 |---|---|---|---|
 | **Your cloud** | Any product whose AI runs in your cloud. One integration covers every model you sell. | "‹your product› — a maker cloud" | TypeScript, Python |
-| **Your phone app** | You do not want your cloud to keep a copy | "‹your product›" | Dart (Flutter apps). Not yet run in an app on a phone |
+| **Your phone app** | You do not want your cloud to keep a copy | "‹your product›" | Dart (Flutter apps), Swift (native iOS apps), Kotlin (native Android apps). Not yet run on a physical phone |
 | **The hardware** | The device acts on memory by itself | "‹your product›" | Not available yet (no C SDK) |
 
 **If your AI runs in your cloud, use the cloud placement.** It is the honest description of who reads the memory, and it needs no change to firmware and no cryptography in your app: the app only scans a QR code, or the person types a 12-character code.
@@ -131,7 +131,45 @@ await device.handled(result.token);
 systemPrompt += '\n\n${device.context(limit: 20)}';
 ```
 
-The three SDKs behave the same and keep their state in the same shape. Where this guide shows a call in one language, the others have it under the same name in their own style (`allow_relay`, `allowRelay`; `result["token"]`, `result.token`). The Python calls are synchronous; in an `asyncio` service, run them with `asyncio.to_thread`. The TypeScript SDK is used from this repository's build for now, and the Dart SDK (`sdk/dart`, see its README) as a path dependency; neither is published as a package of its own. The Dart SDK has not yet been run inside an app on a phone.
+A small Flutter app that does all of this is in [`sdk/flutter-example`](../sdk/flutter-example/README.md), with steps for trying it on your own phone.
+
+Swift, in a native app:
+
+```swift
+let device = try await PaiDevice.open(
+    storage: myStorage,
+    profile: DeviceProfile(deviceCategory: .aiWearable, maker: "Example Rings", model: "Ring 2", name: "My ring")
+)
+try await device.pair(invitation: scannedText, request: [AccessRequest("schedule.*", [.read, .propose])])
+
+let result = try await device.sync()
+for event in result.events {
+    if case let .purge(scope, _) = event { try await deleteFromEverythingWeKeep(scope) }
+}
+try await device.handled(result.token)
+
+systemPrompt += "\n\n" + (await device.context(limit: 20))
+```
+
+Kotlin, in a native Android app:
+
+```kotlin
+val device = PaiDevice.open(
+    storage = myStorage,
+    profile = DeviceProfile(DeviceCategory.AI_WEARABLE, maker = "Example Rings", model = "Ring 2", name = "My ring"),
+)
+device.pair(scannedText, listOf(AccessRequest("schedule.*", MemoryAction.READ, MemoryAction.PROPOSE)))
+
+val result = device.sync()
+for (event in result.events) {
+    if (event is DeviceEvent.Purge) deleteFromEverythingWeKeep(event.scope)
+}
+device.handled(result.token)
+
+systemPrompt += "\n\n" + device.context(limit = 20)
+```
+
+The SDKs behave the same and keep their state in the same shape. Where this guide shows a call in one language, the others have it under the same name in their own style (`allow_relay`, `allowRelay`; `result["token"]`, `result.token`). In Swift, events are cases of an enum, and in Kotlin classes, not maps; their READMEs list them. The Python calls are synchronous; in an `asyncio` service, run them with `asyncio.to_thread`. The TypeScript SDK is used from this repository's build for now, and the Dart, Swift and Kotlin SDKs (`sdk/dart`, `sdk/swift`, `sdk/kotlin`, see their READMEs) from a copy of this repository; none of them is published as a package of its own.
 
 ## 5. Pairing
 
@@ -206,7 +244,7 @@ The token is what makes this safe when two parts of your service sync the same u
 | `grants` | `grants` | Your access changed. |
 | `result` | `ref`, `results` | The node's answer to a proposal or a forget request (section 8). |
 | `node_moved` | `cert_seq` | The person's node moved to a new computer. Nothing to do: the SDK followed it. |
-| `unpaired` | | The person removed your product. The cache is already empty; a `purge` with `"all"` comes just before it. Delete your own copies, then call `handled(token)`: the SDK then tells the node it is done, and deletes its keys and its inbox. |
+| `unpaired` | | The person removed your product. The cache is already empty; a `purge` with `"all"` comes just before it. Delete your own copies, then call `handled(token)`: the SDK then tells the node it is done, and deletes its keys and its inbox. If the relay cannot be reached at that moment, the next `sync()` does it. So keep syncing, although the status is already `unpaired`, until a sync returns no events and no `problem`; otherwise the person's node keeps showing that your product has not confirmed. |
 | `cache_stale` | | Nothing has been heard from the person's node, in order, for 7 days. **Stop using every copy of this user's memories** until `cache_current` arrives. `memories()`, `search()` and `context()` return nothing meanwhile. Proposals are still queued. |
 | `cache_current` | | The node was heard from again. Use `memories()` to read the current state. |
 | `unanswered` | `ref` | A proposal or forget request got no answer in 30 days. Its outcome is unknown. |
@@ -215,7 +253,7 @@ The reasons of a `purge`: `deleted` (forgotten, or replaced by a newer version),
 
 The SDK also enforces three rules on its own, without waiting for the node and without needing the relay: a memory past its `valid_until` is not returned any more, a grant that has run out no longer covers anything, and a cache that is no longer current (7 days, see `cache_stale`) is not used at all. The 7 days are measured with your own clock: keep it right. A clock that reads more than five minutes before the last message's time makes the cache count as not current, because its age can no longer be told. `memories()`, `search()` and `context()` apply both at the moment you call them; the matching `purge` event comes with the next `sync()`.
 
-**How often to sync.** At the start of every conversation, so that a forgotten memory is not used; and at least every 24 hours while your service runs, so that deletions do not wait for the next conversation.
+**How often to sync.** At the start of every conversation, so that a forgotten memory is not used; and at least every 24 hours while your service runs, so that deletions do not wait for the next conversation. The SDK has no timer of its own: when your product calls `sync()` on one, add a random part to every wait, for example between one and two times the interval. Otherwise all your units, started or reconnected in the same moment, ask the relay in the same moment too.
 
 ## 7. Using memory in a prompt
 
@@ -264,10 +302,11 @@ You do not have to retry. An unanswered message is sent again by the SDK after a
 
 The storage is any object with `load()` and `save(state)`. The state is one JSON document per user: keys, the pairing, stream positions, the cache, queued messages and pending events.
 
-- `FileStorage` writes one file per user, readable only by the owner of the process (in Dart on macOS and Linux only; see its README). It is for development and small deployments. Each save writes a new file and puts it in place of the old one, so the old one's contents, a memory the owner has since forgotten included, stay in the disk's free space until the file system reuses it. Keep the folder on an encrypted disk. The Python SDK's `SqliteStorage` overwrites what it replaces inside its database file, when no other connection is reading that file (its `delete` and `finish_erasing` say whether it could); keep that file on an encrypted disk too.
+- `FileStorage` writes one file per user, readable only by the owner of the process (in Dart on macOS and Linux only; see its README). On a server it is for development and small deployments. Each save writes a new file and puts it in place of the old one, so the old one's contents, a memory the owner has since forgotten included, stay in the disk's free space until the file system reuses it. Keep the folder on an encrypted disk. In a phone app, give the Dart, Swift or Kotlin one a key, so that the file, and with it what is left of the old ones, is encrypted; keep the key in the Keychain or the Android Keystore. Their READMEs show how.
+- The Python SDK's `SqliteStorage` overwrites what it replaces inside its database file, when no other connection is reading that file (its `delete` and `finish_erasing` say whether it could); keep that file on an encrypted disk too.
 - In production, keep the state in your database, encrypted with a key from your key service.
 - Never put two users in one state, and never restore an old copy of a state over a newer one: sequence numbers would repeat, and deleted memories would return.
-- The state has the same shape in all three SDKs.
+- The state has the same shape in all the SDKs.
 
 **The two rules of `save`.** The storages in the SDKs keep them (`FileStorage` with a lock beside the file, so also between processes of the same SDK; the Dart one cannot force the folder to disk, see its README); yours must too.
 
@@ -276,7 +315,7 @@ The storage is any object with `load()` and `save(state)`. The state is one JSON
 
 **One live instance per state.** The SDK object holds the state in memory between calls. If two objects work on the same user's state at once (two servers, two processes, a retry that overlaps), the second would otherwise write its older copy back, and a memory the person had forgotten would return. Rule 2 is what prevents that: the second object's save is refused, it reloads what is stored, and the call that was under way raises `DeviceError` ("Another instance is working with this stored state"). Nothing is lost; call again. To avoid the error altogether, open the object for the length of one request, or hold a lock per user around it.
 
-The object can be used from several threads (Python) or overlapping calls (TypeScript, Dart). Calls that talk to the relay run one at a time; reads of the cache do not wait for them, nor for your storage.
+The object can be used from several threads (Python) or overlapping calls (TypeScript, Dart, Swift, Kotlin). Calls that talk to the relay run one at a time; reads of the cache do not wait for them, nor for your storage.
 
 **Limits.** An end point holds at most 50,000 memories and 64 MiB of them, and no single memory above 32 KiB. What a node sends beyond that is not stored.
 
@@ -295,7 +334,7 @@ The object can be used from several threads (Python) or overlapping calls (TypeS
 
 ## 11. Security checklist
 
-- **Restrict the relays you connect to.** An invitation names its relay, and invitations come from your users. A relay address is `https://`, a host name of plain ASCII labels, optionally a port, and optionally a path of plain segments; anything else is refused in every SDK (no user names, queries, `..`, percent escapes or international names), so that an address always names the same relay everywhere. By default the SDK also wants a public host name and refuses numbers in any notation, single-label names and internal names. It follows no redirects and gives every request one deadline. The Python and Dart SDKs use no proxy settings from the environment; the TypeScript SDK uses Node's `fetch`, which uses them only when Node is told to (`NODE_USE_ENV_PROXY`). That check looks at the name only. If your service runs inside a network with other services, pass your own rule (`allow_relay` in Python, `allowRelay` in TypeScript): a list of relays you accept, or a check of what the name resolves to.
+- **Restrict the relays you connect to.** An invitation names its relay, and invitations come from your users. A relay address is `https://`, a host name of plain ASCII labels, optionally a port, and optionally a path of plain segments; anything else is refused in every SDK (no user names, queries, `..`, percent escapes or international names), so that an address always names the same relay everywhere. By default the SDK also wants a public host name and refuses numbers in any notation, single-label names and internal names. It follows no redirects and gives every request one deadline. The Python and Dart SDKs use no proxy settings from the environment, and the Swift and Kotlin SDKs none from the system; the TypeScript SDK uses Node's `fetch`, which uses them only when Node is told to (`NODE_USE_ENV_PROXY`). That check looks at the name only. If your service runs inside a network with other services, pass your own rule (`allow_relay` in Python, `allowRelay` in TypeScript): a list of relays you accept, or a check of what the name resolves to.
 - **The node you pair with belongs to your user, not to you.** The SDK bounds what a node can make you hold (cache entries, snapshot size) and ignores anything that does not check out. Keep your own limits on storage per user as well.
 - **Protect the state** (section 9). Whoever has it can read that user's granted memory and speak as your product to their node.
 - **Do not log memory content,** keys or envelopes.
@@ -343,7 +382,7 @@ The node's own interface (`node dist/cli.js ui`) shows the same things on a page
 ## 13. What is not there yet
 
 - **A public relay.** Without one, an integration cannot reach real users.
-- **SDKs for native phone apps** (Kotlin, Swift) and **for microcontrollers** (C). Flutter apps use the Dart SDK.
+- **An SDK for microcontrollers** (C).
 - **Changing keys or relays.** A device cannot rotate its keys, and cannot follow a node to another relay.
 - **Leaving.** A device cannot tell the node it has gone.
 - **Device Passport.** The field is sent as empty; no product is shown as verified.

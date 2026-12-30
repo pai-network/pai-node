@@ -548,6 +548,7 @@ void main() {
       ]);
       expect(b.acks(), isEmpty, reason: 'a deletion nobody confirmed is not acknowledged');
       await b.device.handled(seenByA.token); // an old token confirms nothing
+      await b.device.handled(-0x8000000000000000); // nor does one that was never given out
       expect((await b.device.sync()).events, hasLength(1));
       // The Python test also passes no token at all and expects a DeviceError. In Dart the token is an
       // int that cannot be null, so the compiler refuses that call and there is nothing to run.
@@ -567,6 +568,34 @@ void main() {
       await expectLater(second.sync(), deviceError('Another instance'));
       expect((await b.stored())['cache'], isEmpty, reason: 'the forgotten memory is not back in the stored cache');
       expect(second.memories(), isEmpty, reason: 'and the second has reloaded what is stored');
+    });
+
+    test('a second instance on the same state does not make a deleted inbox again', () async {
+      await b.pair();
+      final second = await b.open();
+      // The owner removes the device. The first one carries it out, and deletes the inbox.
+      b.node.send('unpaired', {});
+      await b.sync();
+      expect(b.relay.inboxes, hasLength(1), reason: 'only the node has one');
+      await expectLater(second.sync(), deviceError('Another instance'));
+      expect(b.relay.inboxes, hasLength(1), reason: 'refused before it asked the relay for anything');
+      expect(second.status, 'unpaired');
+    });
+
+    test('nor does one whose inbox the relay had removed', () async {
+      await b.pair();
+      final second = await b.open();
+      await b.sync(second);
+      // The relay removed the inbox for being idle. The second has seen that, and would make it again next.
+      b.relay.inboxes.remove((await b.stored())['inbox']);
+      expect((await second.sync()).problem, 'relay_404');
+      // Before it does, the first one leaves. It has to be refused once itself, because the second saved last.
+      await expectLater(b.device.sync(), deviceError('Another instance'));
+      await b.device.unpair();
+      expect(b.relay.inboxes, hasLength(1), reason: 'only the node has one');
+      await expectLater(second.sync(), deviceError('Another instance'));
+      expect(b.relay.inboxes, hasLength(1), reason: 'refused before it asked the relay for anything');
+      expect(second.status, 'unpaired');
     });
 
     test('a second instance that cannot reload does not bring back what was deleted', () async {
@@ -662,6 +691,17 @@ void main() {
       b.storage.gate = null;
       gate.release.complete();
       expect((await worker.timeout(const Duration(seconds: 10))).problem, isNull);
+    });
+
+    test('an absurd language tag does not stop what comes after it', () async {
+      await b.pair(memories: [memory(m1, 'goal.fitness', 'Runs.')]);
+      b.node.send('upsert', {
+        'memories': [memory(m2, 'goal.other', 'Swims.', extra: {'lang': 'en${'-a' * 30000}'})],
+      });
+      b.node.send('tombstone', {'ids': [m1]});
+      final events = await b.sync();
+      expect(events, containsAll([equals({'type': 'purge', 'ids': [m1], 'reason': 'deleted'})]));
+      expect(b.device.memories(), isEmpty);
     });
 
     test('holds no more than its limits', () async {

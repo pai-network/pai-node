@@ -4,7 +4,7 @@
 
 依据的是 PAI 协议 0.1（`pai-protocol` 提交 `e92b91a`）。协议规范是最终依据，本指南说明如何用本仓库的 SDK 满足规范。背后的设计见 [DESIGN-devices.md](DESIGN-devices.md)。英文版见 [INTEGRATING.md](INTEGRATING.md)，两个版本内容一致，如有出入以英文版为准。
 
-**目前的状态。** 有三个 SDK：TypeScript 和 Python 运行在服务端，Dart 用于 Flutter app。Dart SDK 还没有在手机上的 app 里运行过。原生手机 app（Kotlin、Swift）和单片机的 SDK 还没有，公网中继也还没有人运营。今天你可以在自己的机器上把接入做完并完整测试，但还不能交付给用户。
+**目前的状态。** 有五个 SDK：TypeScript 和 Python 运行在服务端，Dart 用于 Flutter app，Swift 用于原生 iOS 和 Mac app，Kotlin 用于原生 Android app 和 JVM。Dart 和 Swift SDK 已在 iOS 模拟器里运行过，Dart 和 Kotlin SDK 已在 Android 模拟器里运行过，都还没有在真实手机上运行过。单片机的 SDK 还没有，公网中继也还没有人运营。今天你可以在自己的机器上把接入做完并完整测试，但还不能交付给用户。
 
 ## 目录
 
@@ -39,7 +39,7 @@ PAI 的接入点，就是持有密钥和缓存的那一方。有三种位置。
 | 位置 | 适合 | 用户看到的 | SDK |
 |---|---|---|---|
 | **你的云** | AI 在云端运行的所有产品。接一次，你卖的所有型号都能用。 | "‹你的产品›，厂商云" | TypeScript、Python |
-| **你的手机 app** | 你不希望云端保留副本 | "‹你的产品›" | Dart（Flutter app）。还没有在手机上的 app 里运行过 |
+| **你的手机 app** | 你不希望云端保留副本 | "‹你的产品›" | Dart（Flutter app）、Swift（原生 iOS app）、Kotlin（原生 Android app）。还没有在真实手机上运行过 |
 | **硬件本身** | 设备要自己根据记忆行动 | "‹你的产品›" | 暂无（没有 C SDK） |
 
 **如果你的 AI 在云端运行，就用云的位置。** 它如实反映了是谁在读记忆，而且不需要改固件，app 里也不需要做加密：app 只负责扫一个二维码，或者让用户输入 12 位配对码。
@@ -131,7 +131,45 @@ await device.handled(result.token);
 systemPrompt += '\n\n${device.context(limit: 20)}';
 ```
 
-三个 SDK 的行为相同，保存的状态结构也相同。本指南用某一种语言展示的调用，在另外两种语言里名字相同、写法随各自的习惯（`allow_relay`、`allowRelay`；`result["token"]`、`result.token`）。Python 的调用是同步的；在 `asyncio` 服务里请用 `asyncio.to_thread` 调用。TypeScript SDK 目前直接使用本仓库的构建产物，Dart SDK（`sdk/dart`，见它的 README）目前以路径依赖的方式使用；两者都还没有作为独立的包发布。Dart SDK 还没有在手机上的 app 里运行过。
+[`sdk/flutter-example`](../sdk/flutter-example/README.md) 是一个小的 Flutter app，完整实现了这些步骤，并写明了怎样在你自己的手机上试用。
+
+Swift，用在原生 app 里：
+
+```swift
+let device = try await PaiDevice.open(
+    storage: myStorage,
+    profile: DeviceProfile(deviceCategory: .aiWearable, maker: "Example Rings", model: "Ring 2", name: "My ring")
+)
+try await device.pair(invitation: scannedText, request: [AccessRequest("schedule.*", [.read, .propose])])
+
+let result = try await device.sync()
+for event in result.events {
+    if case let .purge(scope, _) = event { try await deleteFromEverythingWeKeep(scope) }
+}
+try await device.handled(result.token)
+
+systemPrompt += "\n\n" + (await device.context(limit: 20))
+```
+
+Kotlin，用在原生 Android app 里：
+
+```kotlin
+val device = PaiDevice.open(
+    storage = myStorage,
+    profile = DeviceProfile(DeviceCategory.AI_WEARABLE, maker = "Example Rings", model = "Ring 2", name = "My ring"),
+)
+device.pair(scannedText, listOf(AccessRequest("schedule.*", MemoryAction.READ, MemoryAction.PROPOSE)))
+
+val result = device.sync()
+for (event in result.events) {
+    if (event is DeviceEvent.Purge) deleteFromEverythingWeKeep(event.scope)
+}
+device.handled(result.token)
+
+systemPrompt += "\n\n" + device.context(limit = 20)
+```
+
+各个 SDK 的行为相同，保存的状态结构也相同。本指南用某一种语言展示的调用，在其他语言里名字相同、写法随各自的习惯（`allow_relay`、`allowRelay`；`result["token"]`、`result.token`）。在 Swift 里，事件是枚举的各个分支，在 Kotlin 里是各个类，都不是字典，两份 README 列出了对应关系。Python 的调用是同步的；在 `asyncio` 服务里请用 `asyncio.to_thread` 调用。TypeScript SDK 目前直接使用本仓库的构建产物，Dart、Swift 和 Kotlin SDK（`sdk/dart`、`sdk/swift`、`sdk/kotlin`，见它们的 README）目前从本仓库的副本引用；它们都还没有作为独立的包发布。
 
 ## 5. 配对
 
@@ -206,7 +244,7 @@ systemPrompt += '\n\n${device.context(limit: 20)}';
 | `grants` | `grants` | 你的权限变了。 |
 | `result` | `ref`、`results` | 节点对一次提议或遗忘请求的答复（第 8 节）。 |
 | `node_moved` | `cert_seq` | 用户的节点搬到了新电脑。不需要做什么，SDK 已经跟过去了。 |
-| `unpaired` | | 用户移除了你的产品。缓存已经清空；在它之前会有一条 `"all"` 的 `purge`。请删除你自己保存的副本，然后调用 `handled(token)`：SDK 这时才告诉节点已完成，并删除自己的密钥和收件箱。 |
+| `unpaired` | | 用户移除了你的产品。缓存已经清空；在它之前会有一条 `"all"` 的 `purge`。请删除你自己保存的副本，然后调用 `handled(token)`：SDK 这时才告诉节点已完成，并删除自己的密钥和收件箱。如果这时连不上中继，会由下一次 `sync()` 完成。所以即使状态已经是 `unpaired`，也请继续同步，直到某一次既没有返回事件、也没有 `problem`；否则用户的节点会一直显示你的产品尚未确认。 |
 | `cache_stale` | | 已经 7 天没有按顺序收到用户节点的消息。在 `cache_current` 到来之前，**停止使用这个用户记忆的所有副本**。这期间 `memories()`、`search()` 和 `context()` 不返回任何内容。提议照常排队。 |
 | `cache_current` | | 又收到节点的消息了。用 `memories()` 读取当前状态。 |
 | `unanswered` | `ref` | 一条提议或遗忘请求 30 天没有得到答复，结果未知。 |
@@ -215,7 +253,7 @@ systemPrompt += '\n\n${device.context(limit: 20)}';
 
 另外有三条规则 SDK 会自己执行，不等节点通知，也不需要连上中继：过了 `valid_until` 的记忆不再返回；到期的授权不再覆盖任何内容；不再是最新的缓存（7 天，见 `cache_stale`）完全不使用。这 7 天按你自己的时钟计算，请保持时钟准确。如果时钟比最后一条消息的时间还早五分钟以上，缓存也按“不是最新”处理，因为已经无法判断它有多旧。`memories()`、`search()` 和 `context()` 在你调用的那一刻就执行这两条规则；对应的 `purge` 事件随下一次 `sync()` 到来。
 
-**多久同步一次。** 每次对话开始时同步，避免用到已被遗忘的记忆；服务运行期间至少每 24 小时一次，避免删除要等到下一次对话才执行。
+**多久同步一次。** 每次对话开始时同步，避免用到已被遗忘的记忆；服务运行期间至少每 24 小时一次，避免删除要等到下一次对话才执行。SDK 自己没有定时器：如果由你的产品定时调用 `sync()`，每次等待都要加上随机的一段，比如取间隔的一到两倍。否则同一时刻开机或重新联网的设备，会在同一时刻一起请求中继。
 
 ## 7. 在提示词里使用记忆
 
@@ -264,10 +302,11 @@ systemPrompt += '\n\n${device.context(limit: 20)}';
 
 存储可以是任何带有 `load()` 和 `save(state)` 的对象。状态是每个用户一份 JSON 文档：密钥、配对信息、流的位置、缓存、排队的消息和待处理的事件。
 
-- `FileStorage` 每个用户写一个文件，只有进程所有者可读（Dart 的版本只在 macOS 和 Linux 上做到这一点，见它的 README）。适合开发和小规模部署。每次保存都是写一个新文件再替换旧文件，所以旧文件的内容（包括主人后来删掉的记忆）会留在磁盘的空闲空间里，直到文件系统重新用到那里。请把这个文件夹放在加密的磁盘上。Python SDK 的 `SqliteStorage` 会在数据库文件里覆盖它替换掉的内容，前提是当时没有别的连接在读这个文件（它的 `delete` 和 `finish_erasing` 会告诉你有没有做到）；这个文件同样要放在加密的磁盘上。
+- `FileStorage` 每个用户写一个文件，只有进程所有者可读（Dart 的版本只在 macOS 和 Linux 上做到这一点，见它的 README）。在服务器上，它适合开发和小规模部署。每次保存都是写一个新文件再替换旧文件，所以旧文件的内容（包括主人后来删掉的记忆）会留在磁盘的空闲空间里，直到文件系统重新用到那里。请把这个文件夹放在加密的磁盘上。在手机 app 里，请给 Dart、Swift 或 Kotlin 的版本传入一个密钥，这样文件是加密的，旧文件留下的内容也是；密钥放在 Keychain 或 Android Keystore 里，三份 README 都有写法。
+- Python SDK 的 `SqliteStorage` 会在数据库文件里覆盖它替换掉的内容，前提是当时没有别的连接在读这个文件（它的 `delete` 和 `finish_erasing` 会告诉你有没有做到）；这个文件同样要放在加密的磁盘上。
 - 生产环境请把状态存进你的数据库，并用密钥服务里的密钥加密。
 - 绝不要把两个用户放进同一份状态，也绝不要用旧的状态副本覆盖新的：序号会重复，已删除的记忆会回来。
-- 三个 SDK 的状态结构相同。
+- 各个 SDK 的状态结构相同。
 
 **`save` 的两条规则。** SDK 自带的存储都遵守（`FileStorage` 在文件旁边加锁，所以同一种 SDK 的多个进程之间也成立；Dart 的版本无法把目录强制落盘，见它的 README）；你自己的存储也必须遵守。
 
@@ -276,7 +315,7 @@ systemPrompt += '\n\n${device.context(limit: 20)}';
 
 **每份状态只有一个活动实例。** SDK 对象在两次调用之间把状态保存在内存里。如果两个对象同时处理同一个用户的状态（两台服务器、两个进程、重叠的重试），后一个本来会把它较旧的副本写回去，用户已经忘记的记忆就会回来。第 2 条规则防止了这一点：后一个对象的保存被拒绝，它重新加载已存的状态，正在进行的那次调用抛出 `DeviceError`（"Another instance is working with this stored state"）。不会丢任何东西，重新调用即可。要完全避免这个错误，可以让对象只存在于一次请求期间，或者对每个用户加一把锁。
 
-同一个对象可以被多个线程（Python）或重叠的调用（TypeScript、Dart）使用。与中继通信的调用一次只执行一个；读取缓存不需要等它们，也不需要等你的存储。
+同一个对象可以被多个线程（Python）或重叠的调用（TypeScript、Dart、Swift、Kotlin）使用。与中继通信的调用一次只执行一个；读取缓存不需要等它们，也不需要等你的存储。
 
 **上限。** 一个接入点最多保存 50,000 条记忆、合计 64 MiB，单条记忆不超过 32 KiB。节点发来的超出部分不会被保存。
 
@@ -295,7 +334,7 @@ systemPrompt += '\n\n${device.context(limit: 20)}';
 
 ## 11. 安全检查清单
 
-- **限制你会连接的中继。** 邀请里写着中继地址，而邀请来自你的用户。中继地址的形式是 `https://`、由纯 ASCII 标签组成的主机名、可选的端口、可选的由普通段组成的路径；除此之外所有 SDK 一律拒绝（不接受用户名、查询串、`..`、百分号转义和国际化域名），这样同一个地址在任何地方指的都是同一个中继。默认情况下 SDK 还要求公网主机名，拒绝任何写法的数字地址、单段名称和内网名称。它不跟随重定向，并且每个请求只有一个总时限。Python 和 Dart SDK 不使用环境变量里的代理设置；TypeScript SDK 使用 Node 的 `fetch`，只有在明确要求 Node 这样做时（`NODE_USE_ENV_PROXY`）才会使用。这项检查只看名称。如果你的服务和其他服务在同一个内网，请传入你自己的规则（Python 的 `allow_relay`，TypeScript 的 `allowRelay`）：一份你接受的中继名单，或者检查名称解析出的地址。
+- **限制你会连接的中继。** 邀请里写着中继地址，而邀请来自你的用户。中继地址的形式是 `https://`、由纯 ASCII 标签组成的主机名、可选的端口、可选的由普通段组成的路径；除此之外所有 SDK 一律拒绝（不接受用户名、查询串、`..`、百分号转义和国际化域名），这样同一个地址在任何地方指的都是同一个中继。默认情况下 SDK 还要求公网主机名，拒绝任何写法的数字地址、单段名称和内网名称。它不跟随重定向，并且每个请求只有一个总时限。Python 和 Dart SDK 不使用环境变量里的代理设置，Swift 和 Kotlin SDK 不使用系统的代理设置；TypeScript SDK 使用 Node 的 `fetch`，只有在明确要求 Node 这样做时（`NODE_USE_ENV_PROXY`）才会使用。这项检查只看名称。如果你的服务和其他服务在同一个内网，请传入你自己的规则（Python 的 `allow_relay`，TypeScript 的 `allowRelay`）：一份你接受的中继名单，或者检查名称解析出的地址。
 - **你配对的节点属于你的用户，不属于你。** SDK 限制了节点能让你保存的量（缓存条数、快照大小），并忽略一切校验不通过的内容。你自己也要对每个用户的存储设上限。
 - **保护好状态**（第 9 节）。拿到状态的人可以读到该用户授权给你的记忆，并以你的产品的身份和他的节点通信。
 - **不要把记忆内容、密钥或信封写进日志。**
@@ -343,7 +382,7 @@ node dist/cli.js device approve <邀请编号> --yes
 ## 13. 还没有的东西
 
 - **公网中继。** 没有它，接入无法触达真实用户。
-- **原生手机 app 的 SDK**（Kotlin、Swift）和**单片机的 SDK**（C）。Flutter app 使用 Dart SDK。
+- **单片机的 SDK**（C）。
 - **更换密钥或中继。** 设备不能轮换自己的密钥，也不能跟随节点换到另一个中继。
 - **离开。** 设备无法告诉节点自己已经不在了。
 - **Device Passport。** 该字段目前为空，没有产品会显示为"已验证"。
