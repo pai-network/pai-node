@@ -43,7 +43,8 @@ Agents and grants
   agent add --name NAME [--preset general|work] [--grant SPEC]... [--yes]
   agent list
   agent rename <agent> <name>
-  agent always-ask <agent> on|off               Make every proposal from this agent wait for you
+  agent always-ask <agent> on|off               Make every proposal from this agent wait for you here; nothing is
+                                                asked inside its conversation while this is on
   agent confirm-in-chat <agent> on|off          Let the node ask you inside the conversation (default on)
   agent rotate-key <agent>                      Issue a new client key; the old one stops working
   agent revoke-key <agent>                      Stop the agent's key from working
@@ -810,14 +811,16 @@ async function main(): Promise<void> {
         const on = need(rest[1], 'on or off');
         if (on !== 'on' && on !== 'off') throw new UsageError('Say "on" or "off".');
         const a = owner.setAlwaysAsk(need(rest[0], 'the agent'), on === 'on');
-        out(`${a.name}: always ask is ${on}`);
+        out(on === 'on' ? `${a.name}: always ask is on. Every proposal waits in the queue, and nothing is asked inside its conversation.` : `${a.name}: always ask is off`);
         break;
       }
       case 'agent confirm-in-chat': {
         const on = need(rest[1], 'on or off');
         if (on !== 'on' && on !== 'off') throw new UsageError('Say "on" or "off".');
         const a = owner.setConfirmInConversation(need(rest[0], 'the agent'), on === 'on');
-        out(on === 'on' ? `${a.name}: the node may ask you to confirm inside the conversation.` : `${a.name}: items that need you will only wait in the queue.`);
+        out(on !== 'on' ? `${a.name}: items that need you will only wait in the queue.`
+          : a.always_ask ? `${a.name}: on, but always ask is on for this agent, so its items still only wait in the queue.`
+          : `${a.name}: the node may ask you to confirm inside the conversation.`);
         break;
       }
       case 'agent rotate-key': {

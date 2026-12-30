@@ -221,11 +221,34 @@ export class Owner {
     return p;
   }
 
-  /** "Always ask": every proposal from this agent waits for the owner (spec 9.5). */
+  /**
+   * Closes every question that is open in this agent's conversation. The items stay in the queue; the answers
+   * can no longer decide them, also not if the owner later changes the setting back.
+   */
+  private closeQuestions(principal: string): void {
+    for (const rec of this.store.listByStatus('pending')) {
+      if (rec.internal.question === undefined || rec.memory.source.id !== principal) continue;
+      delete rec.internal.question;
+      this.store.putMemory(rec);
+    }
+    for (const request of this.store.listForgetRequests()) {
+      if (request.question === undefined || request.principal !== principal) continue;
+      const { question: _closed, ...rest } = request;
+      this.store.putForgetRequest(rest);
+    }
+  }
+
+  /**
+   * "Always ask": every proposal from this agent waits for the owner (spec 9.5), and nothing of its is asked
+   * in its own conversation.
+   */
   setAlwaysAsk(idOrName: string, on: boolean): Principal {
     const p = this.requireAgent(idOrName);
     p.always_ask = on;
-    this.store.putPrincipal(p);
+    this.store.tx(() => {
+      this.store.putPrincipal(p);
+      if (on) this.closeQuestions(p.id);
+    });
     this.node.audit(OWNER, 'owner.agent.always_ask', [], on ? 'on' : 'off', { principal: p.id });
     return p;
   }
@@ -237,7 +260,10 @@ export class Owner {
   setConfirmInConversation(idOrName: string, on: boolean): Principal {
     const p = this.requireAgent(idOrName);
     p.confirm_in_conversation = on;
-    this.store.putPrincipal(p);
+    this.store.tx(() => {
+      this.store.putPrincipal(p);
+      if (!on) this.closeQuestions(p.id);
+    });
     this.node.audit(OWNER, 'owner.agent.confirm_in_conversation', [], on ? 'on' : 'off', { principal: p.id });
     return p;
   }

@@ -365,6 +365,9 @@ export class PaiNode {
   }
 
   private *toolSteps(principal: Principal | null, name: string, rawArgs: unknown, opts: CallOptions, again: () => Principal | null): Steps<Record<string, unknown> | AskOwner> {
+    // The owner's settings are read as they are now, not as they were when the caller looked the principal up:
+    // a transport that keeps the principal for a whole connection must not keep asking after "always ask" was set.
+    if (principal) principal = this.store.getPrincipal(principal.id) ?? principal;
     if (!(TOOL_NAMES as readonly string[]).includes(name)) throw new UnknownToolError(name);
     const tool = name as ToolName;
     const who = principal?.id ?? 'anonymous';
@@ -379,7 +382,14 @@ export class PaiNode {
       const args = checkArguments(tool, rawArgs);
       const { resume } = opts;
       if (resume) this.checkResume(resume.state, tool, principal, args);
-      const mayAsk = opts.canAsk === true && principal !== null && principal.confirm_in_conversation !== false;
+      // The answer to a question that was asked before the owner set "always ask" is not taken: the call ends
+      // as if the question had been dismissed, with the item still in the queue. (Setting the mark also closes
+      // every open question of that agent, so this is a second lock on the same door.)
+      const answer = resume && principal?.always_ask !== true ? resume.answer : undefined;
+      // "Always ask" means the owner reviews everything from this source in the node's own interface. An answer
+      // given through the client is trusted only as much as the client (spec 5.2.5), and this is the setting for
+      // a client the owner does not trust yet: so nothing of its is asked in its own conversation.
+      const mayAsk = opts.canAsk === true && principal !== null && principal.confirm_in_conversation !== false && principal.always_ask !== true;
       let result: Record<string, unknown>;
       let outcome = 'ok';
       switch (tool) {
@@ -406,7 +416,7 @@ export class PaiNode {
         case 'memory_propose': {
           if (typeof args.replaces === 'string') ids.push(args.replaces);
           const r = resume
-            ? this.resumePropose(access, resume.state, resume.answer)
+            ? this.resumePropose(access, resume.state, answer)
             : this.submit(args as ProposalInput, { source: { kind: principal!.kind, id: principal!.id, name: principal!.name }, trust: { kind: 'grant', access } });
           ids.unshift(r.id);
           outcome = `${r.status}:${r.reasons.join(',')}`;
@@ -425,7 +435,7 @@ export class PaiNode {
         case 'memory_forget': {
           if (typeof args.id === 'string') ids.push(args.id);
           const r = resume
-            ? this.resumeForget(access, resume.state, resume.answer)
+            ? this.resumeForget(access, resume.state, answer)
             : this.forget(access, args as { id?: string; slot?: string; reason?: string }, { late: opts.late === true });
           if (!ids.includes(r.id)) ids.push(r.id);
           outcome = `${r.status}:${r.reasons.join(',')}`;

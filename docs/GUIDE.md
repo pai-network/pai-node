@@ -276,7 +276,7 @@ Once connected, talk to the assistant as usual.
 
 **Have it forget.** "Forget that I like tea." An assistant can forget what it wrote itself. For something another source wrote, it either has the "forget" action, or its request waits for you. The node answers "Forgotten. Removing it from 2 devices." when paired devices hold a copy: the memory is gone from the node at once, and each device is told to delete its copy ([section 17](#17-devices-ai-hardware-and-maker-clouds-for-testing)).
 
-**Confirming inside the conversation.** If the client supports it, something that needs you appears as a yes/no question in that client, quoting the memory and naming where it came from.
+**Confirming inside the conversation.** If the client supports it, something that needs you appears as a yes/no question in that client, quoting the memory and naming where it came from. Not for an assistant with "Review everything it proposes" on: see "The two switches".
 - Yes: saved, and marked as confirmed by you.
 - No: the proposal is deleted.
 - Ignored or dismissed: it stays on the Review page. The question expires after 10 minutes.
@@ -424,7 +424,7 @@ Worth knowing:
 
 ### The two switches
 
-- **Review everything it proposes**: every proposal from this assistant goes to the Review page. Good for an assistant you have just connected and do not trust yet.
+- **Review everything it proposes**: every proposal from this assistant goes to the Review page. While it is on, the node asks nothing inside that assistant's conversation, whatever the second switch says: an answer given there is only as trustworthy as the app that shows the question. A request to forget that needs you waits on the Review page too. What its grants let it forget without asking (its own memories, and categories where it has "forget") it still forgets at once. Good for an assistant you have just connected and do not trust yet.
 - **Ask me inside its conversation**: on by default. Off: what needs you only waits in the interface.
 
 ### Keys and the rest

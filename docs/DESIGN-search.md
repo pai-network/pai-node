@@ -171,7 +171,7 @@ Turning it on for 1,000 memories takes one to two minutes, once.
 
 ## 7. Near-duplicates
 
-§3.4 says a node SHOULD detect near-duplicates among memories without a key, across languages, and MAY ask the owner to merge them. §9.4 repeats it where a proposal is checked. We read that as a duty to notice and to tell the owner, not to decide the proposal by it. This reading is on record in SPEC-QUESTIONS.md, I12.
+§3.4 says a node SHOULD detect near-duplicates among memories without a key, across languages, and MAY ask the owner to merge them. §9.4 repeats it where a proposal is checked. We read that as a duty to notice and to tell the owner, not to decide the proposal by it. This reading is on record in SPEC-QUESTIONS.md, I13.
 
 **Closeness cannot decide.** Share of pairs at or above a threshold, chosen on set A to find 90% of true duplicates there, measured on set B:
 

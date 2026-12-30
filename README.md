@@ -268,7 +268,7 @@ Run `node dist/cli.js --help` for the full list. In short:
 | Add an agent, with a preset or explicit grants | `agent add --name NAME [--preset general\|work] [--grant "work.*:read,propose"]` |
 | Give or take away access | `grant add <agent> --category FILTER --actions read,propose,forget …`, `grant list`, `grant revoke <id>` |
 | Replace or revoke a client key | `agent rotate-key <agent>`, `agent revoke-key <agent>`, `agent remove <agent>` |
-| Make every proposal from an agent wait for you | `agent always-ask <agent> on` |
+| Make every proposal from an agent wait for you in the queue, with no question in its conversation | `agent always-ask <agent> on` |
 | Stop the node from asking you inside an agent's conversation | `agent confirm-in-chat <agent> off` |
 | Review what is waiting | `queue list`, `queue approve <id> [--category C]`, `queue reject <id>` |
 | Review the quarantine | `queue release <id>`, `queue discard <id>` |
@@ -297,7 +297,7 @@ Things worth knowing:
 - **Inferred memories.** A proposal that names, in `derived_from`, a memory of another source that you have not confirmed, or one its proposer cannot read, waits for you (reason `derived`).
 - **Reading back.** A source can read what it wrote itself through `memory_get` and `memory_forget` only. Search, the profile and what a device receives follow its read grants alone.
 - **Changes apply at once.** A revoked grant or key stops working on the agent's next request, with no restart.
-- **Confirming in the conversation.** If a proposal has to wait for you, or an agent asks to forget something another source wrote, and the client supports MCP elicitation, you get a yes/no question in that client, quoting the memory and naming where it came from. Yes saves it as confirmed (or forgets it); no deletes the proposal (or keeps the memory); dismissing the question leaves it in the queue, where `queue list` shows it. The question is shown by the client application, so it is trusted as much as that application; the model cannot answer it.
+- **Confirming in the conversation.** If a proposal has to wait for you, or an agent asks to forget something another source wrote, and the client supports MCP elicitation, you get a yes/no question in that client, quoting the memory and naming where it came from. Yes saves it as confirmed (or forgets it); no deletes the proposal (or keeps the memory); dismissing the question leaves it in the queue, where `queue list` shows it. The question is shown by the client application, so it is trusted as much as that application; the model cannot answer it. For that reason nothing is asked in the conversation of an agent marked always-ask: its items only wait in the queue.
 
 ## Recovery key and backups
 
@@ -438,7 +438,7 @@ Every push and pull request runs these on GitHub Actions ([`.github/workflows/ci
 | `desktop/test/app.test.mjs` (run in `desktop/`) | The desktop app, started for real: the setup screen in a page without Node access, the launch configuration as a working MCP server, the count and the notification when something starts to wait |
 | `test/ui.test.ts` | The interface: the token, the `Host` and origin checks, no CORS and no cookies, the page's content security policy; then every owner task through its API, next to an agent process on the same home |
 
-Every tool result and error in the tests is validated against that tool's own output schema. At protocol commit `e92b91a`, `npm test` runs 658 tests in 152 suites.
+Every tool result and error in the tests is validated against that tool's own output schema. At protocol commit `e92b91a`, `npm test` runs 666 tests in 153 suites.
 
 Layout: `src/node.ts` holds the protocol rules, `src/owner.ts` the owner-only operations, `src/server.ts` the MCP wiring, `src/store.ts` and `src/keystore.ts` storage and keys, `src/identity.ts`, `src/certificate.ts` and `src/backup.ts` the recovery key, the node certificate and backups, `src/restore.ts` the restore plan, `src/app.ts` creating, opening and restoring a node, `src/link/` devices, `src/meaning/` search by meaning, `src/cli.ts` the command line, `src/ui.ts` the interface's server and API. The page itself is `ui/` (plain HTML, CSS and JavaScript modules, no build step).
 

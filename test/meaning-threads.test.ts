@@ -112,6 +112,16 @@ describe('the model on its own thread', () => {
     await assert.rejects(pending, (e: { body?: { code: string; message: string } }) => e.body?.code === 'internal' && /another/i.test(e.body.message));
   });
 
+  it('an assistant marked "review everything" is not asked in its conversation here either', async () => {
+    const n = await on();
+    const { clientKey, principal } = agent(n);
+    const before = n.node.authenticate(clientKey);
+    n.owner.setAlwaysAsk(principal.id, true);
+    const r = await n.node.answerTool(() => before, 'memory_propose', { category: 'preference.food', content: 'The user drinks tea.' }, { canAsk: true });
+    assert.ok(!(r instanceof AskOwner));
+    assert.equal(r.status, 'pending');
+  });
+
   it('the MCP server uses it', async () => {
     const n = await on();
     const id = add(n, 'The user drinks coffee.');
