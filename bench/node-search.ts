@@ -1,7 +1,8 @@
 // The measurement that counts: `memory_search` of the node itself, as an agent calls it, with search by meaning
 // off (words, as today) and on (stored vectors, 1 byte per number). Made-up memories in a temporary folder.
 //   node bench/node-search.ts quality       both test sets
-//   node bench/node-search.ts speed         time of one search with 100, 1000 and 5000 memories
+//   node bench/node-search.ts speed         time of one search with 100, 1000 and 5000 memories, and how long the
+//                                          thread that answers callers stands still while the pairs are compared
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -63,7 +64,7 @@ if (what === 'quality') {
   const queries = loadSet('a').queries.map((q) => q.query);
   const longest = { 'question of 200 English characters': 'which quiet table by the window does the user prefer in the morning before work and what do they order there '.repeat(2).slice(0, 200), 'question of 200 Chinese characters': '用户早上上班前喜欢坐在哪个安静的靠窗位置喝什么咖啡然后再去公司开会'.repeat(7).slice(0, 200) };
   for (const [name, q] of Object.entries(longest)) { const ms = [1, 2, 3, 4, 5].map(() => { const s = performance.now(); encoder.embed(q); return performance.now() - s; }).sort((a, b) => a - b); console.log(`${name}: ${encoder.tokens(q).length} tokens, ${ms[2].toFixed(0)} ms`); }
-  console.log('| memories | words, as today p50 / p95 | by meaning, without the query\'s own vector p50 / p95 | by meaning, all p50 / p95 | similar pairs, all | database |\n|---|---|---|---|---|---|');
+  console.log('| memories | words, as today p50 / p95 | by meaning, without the query\'s own vector p50 / p95 | by meaning, all p50 / p95 | similar pairs, all | longest pause meanwhile | database |\n|---|---|---|---|---|---|---|');
   for (const size of [100, 1000, 5000]) {
     const t = newNode();
     t.store.tx(() => { for (let i = 0; i < size; i++) t.owner.addMemory({ category: 'preference.bench', content: `${words[i % words.length]} (${i})` }, { force: true }); });
@@ -77,7 +78,12 @@ if (what === 'quality') {
     const on = time((q) => t.search(q));
     known.clear();
     const all = time((q) => { known.delete(q); t.search(q); });
-    const s = performance.now(); t.owner.similarPairs(); const pairs = performance.now() - s;
-    console.log(`| ${size} | ${off} | ${on} | ${all} | ${(pairs / 1000).toFixed(2)} s | ${(before / 1e6).toFixed(1)} → ${(pages() / 1e6).toFixed(1)} MB |`);
+    let last = performance.now(); let pause = 0; let busy = true;
+    const tick = (): void => { const now = performance.now(); pause = Math.max(pause, now - last); last = now; if (busy) setTimeout(tick, 0); };
+    setTimeout(tick, 0);
+    const s = performance.now(); await t.owner.similarPairs(); const pairs = performance.now() - s;
+    await new Promise((next) => { setTimeout(next, 5); });
+    busy = false;
+    console.log(`| ${size} | ${off} | ${on} | ${all} | ${(pairs / 1000).toFixed(2)} s | ${pause.toFixed(0)} ms | ${(before / 1e6).toFixed(1)} → ${(pages() / 1e6).toFixed(1)} MB |`);
   }
 }

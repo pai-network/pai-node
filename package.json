@@ -38,7 +38,8 @@
     "docs/GUIDE.md",
     "docs/GUIDE.zh-CN.md",
     "CHANGELOG.md",
-    "SECURITY.md"
+    "SECURITY.md",
+    "THIRD-PARTY.md"
   ],
   "scripts": {
     "sync:protocol": "node scripts/sync-protocol.mjs",

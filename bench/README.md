@@ -7,6 +7,7 @@ The models are not in the repository. `sh bench/fetch.sh DIR` downloads them int
 | Script | What it answers |
 |---|---|
 | `node-search.ts quality\|speed` | The node's own `memory_search`, off and on: quality on both sets, and time by number of memories |
+| `make-small-model.ts` | Makes `test/fixtures/small-model.json`: what the reference implementations make of the tests' invented model |
 | `check-encoder.ts` | Is the node's own encoder right? Against Hugging Face's tokenizers and ONNX Runtime |
 | `cost.ts [DIR]` | What the encoder costs a process: time to open, memory, time per text |
 | `embed-sets.ts own\|static\|a8m\|e5\|qwen3` | Works out the vectors of both sets with one model, for the scripts below |
