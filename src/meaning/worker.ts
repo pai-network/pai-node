@@ -60,6 +60,7 @@ if (order.task === 'fill') {
   const stop = new AbortController();
   parentPort!.on('message', () => stop.abort());
   const say = (news: InstallNews): void => parentPort!.postMessage(news);
+  const { model, tokenizer } = order.spec.files;
   let bytes = 0;
   let said = 0;
   try {
@@ -69,7 +70,7 @@ if (order.task === 'fill') {
       ...(order.from !== undefined && { from: order.from }),
       onProgress(more) {
         bytes += more;
-        if (performance.now() - said < 200) return;
+        if (bytes < model.bytes + tokenizer.bytes && performance.now() - said < 200) return;
         said = performance.now();
         say({ bytes });
       },

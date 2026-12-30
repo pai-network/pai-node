@@ -115,6 +115,14 @@ async function download(file: ModelFile, target: string, get: typeof fetch, onPr
   }
 }
 
+function copy(from: string, to: string): void {
+  try {
+    copyFileSync(from, to);
+  } catch (err) {
+    throw new ModelError(`Cannot copy ${from} (${(err as NodeJS.ErrnoException).code ?? 'unexpected error'}). Nothing was changed.`);
+  }
+}
+
 /**
  * Puts the model into `home`: downloads it, or copies it from a folder that
  * holds the two files (`from`), checks both hashes, and makes the vocabulary
@@ -133,7 +141,7 @@ export async function installModel(home: string, opts: { from?: string; spec?: M
   const staging = mkdtempSync(`${dir}.new-`);
   try {
     for (const file of [spec.files.tokenizer, spec.files.model]) {
-      if (opts.from !== undefined) copyFileSync(join(opts.from, file.name), join(staging, file.name));
+      if (opts.from !== undefined) copy(join(opts.from, file.name), join(staging, file.name));
       else await download(file, join(staging, file.name), opts.fetch ?? fetch, opts.onProgress, opts.signal);
       opts.signal?.throwIfAborted();
       check(staging, file);

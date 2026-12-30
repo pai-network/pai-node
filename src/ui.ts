@@ -660,10 +660,10 @@ export async function startUi(opts: UiOptions): Promise<RunningUi> {
     'POST /api/similar/keep': (body) => { ready().owner.keepApart(str(body, 'a'), str(body, 'b')); return {}; },
     // What a few waiting proposals are close to. Apart from the queue itself, which must not wait for the model.
     'GET /api/queue/similar': async (_body, query) => {
-      const { owner } = ready();
+      const { node, owner } = ready();
       const ids = new Set((query.get('ids') ?? '').split(',').slice(0, 10));
       const waiting = owner.queue().pending.map((r) => r.memory).filter((m) => ids.has(m.id));
-      return { similar: Object.fromEntries(await owner.similarTo(waiting)) };
+      return { on: node.meaning!.enabled(), similar: Object.fromEntries(await owner.similarTo(waiting)) };
     },
 
     'GET /api/agents': () => {

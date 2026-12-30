@@ -230,6 +230,8 @@ let meta = null;
 let lastCounts = '';
 let pollTimer;
 
+/** Pages that are reached from another page and have no place of their own in the menu, with the page they belong to. */
+const SUBPAGES = { similar: 'memories' };
 const ROUTES = ['overview', 'review', 'memories', 'import', 'agents', 'devices', 'activity', 'backups'];
 /** The pages this node offers. Devices is left out while the node has no relay in service to pair through (the node decides: devices_page). */
 function routes() {
@@ -237,7 +239,7 @@ function routes() {
 }
 function route() {
   const name = location.hash.replace(/^#\/?/, '');
-  return routes().includes(name) ? name : 'overview';
+  return routes().includes(name) || SUBPAGES[name] ? name : 'overview';
 }
 function go(name) {
   if (route() === name) renderView();
@@ -547,7 +549,7 @@ function setBadge(counts) {
 let rendering = 0;
 async function renderView() {
   const name = route();
-  for (const link of document.querySelectorAll('.nav-link')) link.classList.toggle('active', link.dataset.route === name);
+  for (const link of document.querySelectorAll('.nav-link')) link.classList.toggle('active', link.dataset.route === (SUBPAGES[name] ?? name));
   const view = document.getElementById('view');
   if (!view) return;
   const turn = ++rendering;
@@ -674,6 +676,30 @@ async function overviewView(page) {
   return true;
 }
 
+/**
+ * What waiting proposals are close to among the accepted memories. Asked for after the page is there, a few at a
+ * time from the top, because the node's language model has to read each one. Nothing appears while search by
+ * meaning is off. A page that was left asks no further.
+ */
+function similarHints(items) {
+  const places = new Map(items.map((item) => [item.memory.id, { el: h('div', { class: 'similar' }), replaces: item.would_replace?.id }]));
+  void (async () => {
+    const ids = [...places.keys()];
+    for (let i = 0; i < ids.length; i += 5) {
+      const some = ids.slice(i, i + 5);
+      const data = await get(`/api/queue/similar?ids=${some.join(',')}`).catch(() => ({ on: false }));
+      if (!data.on || (i > 0 && ![...places.values()].some(({ el }) => el.isConnected))) return;
+      for (const id of some) {
+        const { el, replaces } = places.get(id);
+        // What it would replace is on the card already.
+        add(el, (data.similar[id] ?? []).filter((m) => m.id !== replaces)
+          .map((m) => h('p', { class: 'why' }, t('review.similar', { content: m.content, category: slot(m), source: t('common.from', { name: m.source.name }) }))));
+      }
+    }
+  })();
+  return (id) => places.get(id).el;
+}
+
 async function reviewView(page) {
   const q = await get('/api/queue');
   const act = (path, id, extra) => async () => {
@@ -687,6 +713,7 @@ async function reviewView(page) {
     return true;
   }
   if (q.pending.length > 0) {
+    const similar = similarHints(q.pending);
     add(page, h('section', {},
       h('h2', {}, t('review.pending')),
       h('p', { class: 'note' }, t('review.pending.lead')),
@@ -699,6 +726,7 @@ async function reviewView(page) {
           source: t('common.from', { name: item.would_replace.source.name }),
           confirmed: item.would_replace.confirmed ? t('review.replaces.confirmed') : '',
         })),
+        similar(item.memory.id),
         h('div', { class: 'row' },
           item.suggested_category && item.suggested_category !== item.memory.category
             ? [button(t('review.approve.as', { category: item.suggested_category }), act('/api/queue/approve', item.memory.id, { category: item.suggested_category }), 'primary'),
@@ -808,11 +836,7 @@ async function memoryDialog(id) {
     label: t('memory.forget'),
     kind: 'danger',
     run: async () => {
-      const yes = await ask({ title: t('memory.forget.title'), text: t('memory.forget.text', { content: m.content }), confirm: t('memory.forget'), danger: true });
-      if (!yes) return false;
-      const done = await post('/api/memories/forget', { id: m.id });
-      // Forgotten here at once; devices that hold a copy are still being told (the Devices page shows which confirmed).
-      toast(done.devices > 0 ? t('memory.forgotten.devices', { n: done.devices }) : t('memory.forgotten'));
+      if (!(await forgetMemory(m))) return false;
       await renderView();
       await poll();
       return true;
@@ -836,8 +860,144 @@ async function memoryDialog(id) {
   });
 }
 
+/** Asks whether to forget one memory, and forgets it. False if the owner kept it, undefined if it failed. */
+async function forgetMemory(m) {
+  const yes = await ask({ title: t('memory.forget.title'), text: t('memory.forget.text', { content: m.content }), confirm: t('memory.forget'), danger: true });
+  if (!yes) return false;
+  return attempt(async () => {
+    const done = await post('/api/memories/forget', { id: m.id });
+    // Forgotten here at once; devices that hold a copy are still being told (the Devices page shows which confirmed).
+    toast(done.devices > 0 ? t('memory.forgotten.devices', { n: done.devices }) : t('memory.forgotten'));
+    return true;
+  });
+}
+
+// ---- search by meaning ----
+
+const megabytes = (bytes) => Math.round(bytes / 1e6);
+
+/** Everything the owner should know before the model is fetched, and the choice to take it from a folder instead. */
+function meaningDialog(model, changed) {
+  const from = h('input', { type: 'text', spellcheck: false, placeholder: '~/Downloads/model' });
+  dialog({
+    title: t('meaning.on.title'),
+    wide: true,
+    body: h('div', { class: 'stack' },
+      h('p', {}, t('meaning.on.text')),
+      h('dl', { class: 'facts' }, [
+        [t('meaning.model'), model.name],
+        [t('meaning.size'), t('meaning.mb', { n: megabytes(model.bytes) })],
+        [t('meaning.license'), model.license],
+        [t('meaning.source'), h('code', {}, model.source)],
+      ].map(([name, v]) => [h('dt', {}, name), h('dd', {}, v)])),
+      h('p', { class: 'note' }, t('meaning.on.site')),
+      h('details', { class: 'advanced' }, h('summary', {}, t('meaning.from')), field(t('meaning.from.path'), from, t('meaning.from.hint'))),
+    ),
+    actions: [{ label: t('meaning.on.go'), kind: 'primary', run: async () => { changed(await post('/api/meaning/on', { from: from.value.trim() || undefined })); return true; } }],
+  });
+}
+
+/** The switch, on the Memories page. It follows the node by itself: a download, and memories that are worked through. */
+function meaningCard(first) {
+  const el = h('article', { class: 'card', id: 'meaning' });
+  let timer;
+  const draw = (s) => {
+    clearTimeout(timer);
+    // Drawn again only when something changed, so that a button keeps the focus.
+    const now = JSON.stringify([s, lang]);
+    if (el.dataset.shows !== now) {
+      el.dataset.shows = now;
+      el.replaceChildren();
+      const off = async () => {
+        const yes = await ask({ title: t('meaning.off.title'), text: t('meaning.off.text'), confirm: t('meaning.off'), danger: true });
+        if (yes) { const next = await attempt(() => post('/api/meaning/off')); if (next) draw(next); }
+      };
+      const head = (chipText, kind) => h('div', { class: 'section-head' }, h('h2', {}, t('meaning.title')), chipText && chip(chipText, kind));
+      const problem = s.problem && h('p', { class: 'bad-text' }, s.problem);
+      if (s.installing) {
+        const { bytes, copying } = s.installing;
+        const checking = copying || bytes >= s.model.bytes;
+        add(el, head(),
+          h('progress', { max: s.model.bytes, value: checking ? undefined : bytes, 'aria-label': t('meaning.title') }),
+          h('div', { class: 'section-head' },
+            h('p', { class: 'note' }, checking ? t('meaning.checking') : t('meaning.downloading', { n: megabytes(bytes), of: megabytes(s.model.bytes) })),
+            button(t('common.cancel'), async () => { const next = await attempt(() => post('/api/meaning/off')); if (next) draw(next); }, 'small')));
+      } else if (!s.on) {
+        add(el, head(), h('p', { class: 'note' }, t('meaning.lead')), problem,
+          h('div', { class: 'row' }, button(t('meaning.on'), () => meaningDialog(s.model, draw))));
+      } else if (!s.ready) {
+        add(el, head(t('meaning.chip.stopped'), 'bad'), h('p', { class: 'note' }, t('meaning.missing')), problem,
+          h('div', { class: 'row' }, button(t('meaning.again'), () => meaningDialog(s.model, draw), 'primary'), button(t('meaning.off'), off, 'ghost')));
+      } else {
+        add(el, head(t('meaning.chip.on'), 'ok'),
+          h('p', { class: 'note' }, s.missing > 0 ? tn('meaning.working', s.missing, { of: s.accepted }) : t('meaning.lead.on')),
+          h('div', { class: 'row' }, button(t('similar.open'), () => go('similar')), button(t('meaning.off'), off, 'ghost')));
+      }
+    }
+    timer = setTimeout(async () => {
+      if (!el.isConnected) return;
+      const next = document.hidden ? s : await get('/api/meaning').catch(() => s);
+      if (el.isConnected) draw(next);
+    }, s.installing ? 600 : 5000);
+  };
+  draw(first);
+  return el;
+}
+
+/** Pairs of memories about the same thing. One decision takes its pair off the list; the rest stays where it is. */
+async function similarView(page) {
+  const list = h('div', { class: 'stack' });
+  const status = h('p', { class: 'note' }, t('similar.comparing'));
+  add(page,
+    h('header', { class: 'page-head' }, h('a', { class: 'back', href: '#/memories' }, t('similar.back')), h('h1', {}, t('similar.title')), h('p', { class: 'note' }, t('similar.lead'))),
+    status, list);
+  // Not waited for: with thousands of memories it takes seconds, and the page says so meanwhile.
+  void attempt(async () => {
+    const data = await get('/api/similar');
+    if (!data.on) {
+      status.remove();
+      add(list, empty(t('similar.off.title'), t('similar.off.text'), button(t('similar.off.go'), () => go('memories'), 'primary')));
+      return true;
+    }
+    let pairs = data.pairs;
+    let shown = 10;
+    const cards = new Map();
+    const card = (pair) => {
+      const side = (m) => h('div', { class: 'pair-side' }, memoryBlock(m), button(t('similar.forget'), async () => {
+        const done = await forgetMemory(m);
+        if (done) settle((p) => p.a.id === m.id || p.b.id === m.id);
+        if (done === undefined) await renderView();
+      }, 'danger small'));
+      return h('article', { class: 'card' }, side(pair.a), side(pair.b), h('div', { class: 'row' }, button(t('similar.keep'), async () => {
+        const done = await attempt(() => post('/api/similar/keep', { a: pair.a.id, b: pair.b.id }));
+        if (done) settle((p) => p === pair);
+        else await renderView();
+      })));
+    };
+    const draw = () => {
+      status.textContent = [
+        pairs.length === 0 ? t(data.missing > 0 ? 'similar.none.sofar' : 'similar.none') : '',
+        data.missing > 0 ? tn('similar.missing', data.missing) : '',
+      ].filter(Boolean).join(' ');
+      status.classList.toggle('hidden', status.textContent === '');
+      const now = pairs.slice(0, shown);
+      for (const p of now) if (!cards.has(p)) cards.set(p, card(p));
+      list.replaceChildren();
+      add(list, now.map((p) => cards.get(p)), pairs.length > shown && h('div', { class: 'row' }, button(t('similar.more'), () => { shown += 10; draw(); })));
+    };
+    const settle = (gone) => {
+      pairs = pairs.filter((p) => !gone(p));
+      draw();
+      void poll();
+    };
+    draw();
+    return true;
+  });
+  return true;
+}
+
 async function memoriesView(page) {
-  const data = await get('/api/memories');
+  const [data, meaning] = await Promise.all([get('/api/memories'), get('/api/meaning')]);
   const memories = data.memories.sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
   const tops = [...new Set(memories.map((m) => m.category.split('.')[0]))].sort();
   const search = h('input', { type: 'search', placeholder: t('memories.search') });
@@ -856,6 +1016,7 @@ async function memoriesView(page) {
   search.addEventListener('input', draw);
   filter.addEventListener('change', draw);
   add(page, h('header', { class: 'page-head with-action' }, h('h1', {}, t('memories.title')), button(t('memories.add'), addMemoryDialog, 'primary')));
+  if (memories.length > 0 || meaning.on || meaning.installing) add(page, meaningCard(meaning));
   if (memories.length === 0) {
     add(page, empty(t('memories.empty.title'), t('memories.empty.text')));
   } else {
@@ -1440,6 +1601,7 @@ async function importCheck(page, batch) {
   };
 
   if (data.pending.length > 0) {
+    const similar = similarHints(data.pending);
     add(page, h('section', {},
       h('p', { class: 'note' }, t('import.review.lead', { source: data.source_name })),
       h('div', { class: 'row' }, all),
@@ -1473,6 +1635,7 @@ async function importCheck(page, batch) {
             source: t('common.from', { name: item.would_replace.source.name }),
             confirmed: item.would_replace.confirmed ? t('review.replaces.confirmed') : '',
           })),
+          similar(id),
           h('div', { class: 'row end' }, field(t('import.category'), category), save),
           h('div', { class: 'row' },
             // Accepting uses the category in the field, so an edit that was not saved first is not lost.
@@ -1589,6 +1752,6 @@ async function importView(page) {
   return true;
 }
 
-const VIEWS = { overview: overviewView, review: reviewView, memories: memoriesView, import: importView, agents: agentsView, devices: devicesView, activity: activityView, backups: backupsView };
+const VIEWS = { overview: overviewView, review: reviewView, memories: memoriesView, similar: similarView, import: importView, agents: agentsView, devices: devicesView, activity: activityView, backups: backupsView };
 
 start();
