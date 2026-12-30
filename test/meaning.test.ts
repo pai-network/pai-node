@@ -594,10 +594,16 @@ describe('near-duplicates', () => {
   it('what changed while the pairs were compared is not shown as it was', async () => {
     const t = await on();
     const ids = ['espresso', 'coffee', 'flat whites', 'black coffee'].map((c) => add(t, `The user drinks ${c}.`));
+    const changed = add(t, 'The user drinks decaf coffee.');
     await t.node.meaning!.fill();
     let reads = 0;
     const pairs = await t.node.meaning!.nearPairs(() => {
-      if (reads++ === 1) { t.owner.forget(ids[0]); t.owner.keepApart(ids[1], ids[2]); }
+      if (reads++ === 1) {
+        t.owner.forget(ids[0]);
+        t.owner.keepApart(ids[1], ids[2]);
+        // As a device's edit would: the pairs of this memory were found with its old words.
+        return t.owner.listMemories().map((m) => (m.id === changed ? { ...m, content: 'The user has a dog.' } : m));
+      }
       return t.owner.listMemories();
     });
     assert.equal(reads, 2);

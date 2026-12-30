@@ -4,14 +4,16 @@
 // not have to be held in memory by every process.
 import { closeSync, fstatSync, openSync, readSync, statSync } from 'node:fs';
 
-/** Names one file on the disk. A model that was replaced or written over is another one under the same path. */
-export function fileIdentity(at: string | number): string | undefined {
-  try {
-    const s = typeof at === 'number' ? fstatSync(at) : statSync(at);
-    return `${s.dev}:${s.ino}:${s.mtimeMs}`;
-  } catch {
-    return undefined;
-  }
+/** Names the files that are at these paths now. One that was replaced or written over has another name. */
+export function identityOf(...paths: string[]): string {
+  return paths.map((path) => {
+    try {
+      const s = statSync(path);
+      return `${s.dev}:${s.ino}:${s.mtimeMs}`;
+    } catch {
+      return 'none';
+    }
+  }).join(' ');
 }
 
 /** A tensor stored in the file, by where its bytes are. */
@@ -46,6 +48,7 @@ function* fields(fd: number, start: number, end: number): Generator<{ field: num
     [tag, at] = varint(at);
     const field = Math.floor(tag / 8);
     const wire = tag % 8;
+    if (field === 0) throw new Error('The model file is damaged'); // No field has this number; a file of zeros is full of them.
     let value = 0;
     if (wire === 0) [value, at] = varint(at);
     else if (wire === 2) [value, at] = varint(at);
@@ -111,19 +114,14 @@ export function floats(fd: number, t: TensorAt): Float32Array {
 export class TokenTable {
   readonly rows: number;
   readonly dims: number;
-  /** The file this was read from (`fileIdentity`). */
-  readonly file: string;
-  private readonly path: string;
   private readonly fd: number;
   private readonly offset: number;
   private readonly scales: Float32Array;
   private readonly buf: Int8Array;
 
   constructor(path: string) {
-    this.path = path;
     this.fd = openSync(path, 'r');
     try {
-      this.file = fileIdentity(this.fd)!;
       const all = tensors(this.fd);
       const table = all.find((t) => t.type === INT8 && t.dims.length === 2 && t.bytes === t.dims[0] * t.dims[1]);
       if (!table) throw new Error('The model file holds no int8 token table');
@@ -146,11 +144,6 @@ export class TokenTable {
     if (readSync(this.fd, this.buf, 0, this.dims, this.offset + token * this.dims) !== this.dims) throw new Error('The model file is damaged');
     const scale = this.scales[token];
     for (let i = 0; i < sum.length; i++) sum[i] += this.buf[i] * scale;
-  }
-
-  /** Whether the path still names the file that was opened. */
-  current(): boolean {
-    return fileIdentity(this.path) === this.file;
   }
 
   close(): void {

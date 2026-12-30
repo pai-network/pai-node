@@ -275,6 +275,39 @@ describe('installing on a thread', () => {
     await s.close();
   });
 
+  it('stops a copy from a folder too, at any moment', async () => {
+    const all = spec.files.tokenizer.bytes + spec.files.model.bytes;
+    for (const after of [0, 1, spec.files.tokenizer.bytes + 1]) {
+      const home = newHome();
+      mkdirSync(home);
+      const stop = new AbortController();
+      let bytes = 0;
+      const pending = installModel(home, { spec, from: files, signal: stop.signal, onProgress: (more) => { bytes += more; if (after > 0 && bytes >= after) stop.abort(); } });
+      if (after === 0) stop.abort();
+      await assert.rejects(pending, /^Error: Stopped\. Nothing was installed\.$/);
+      assert.ok(bytes < all, `${bytes} of ${all}`);
+      assert.deepEqual(readdirSync(join(home, 'models')), []);
+    }
+  });
+
+  it('ends an install that does not stop in time', async () => {
+    // Checking a model of 16 GB (which takes no room on the disk) takes many seconds, and hears nothing.
+    const home = newHome();
+    const large = { ...spec, files: { ...spec.files, model: { ...spec.files.model, bytes: 16 * 2 ** 30 } } };
+    mkdirSync(modelDir(home, large), { recursive: true });
+    for (const file of [large.files.model, large.files.vocab]) {
+      writeFileSync(join(modelDir(home, large), file.name), '');
+      truncateSync(join(modelDir(home, large), file.name), file.bytes);
+    }
+    const at = installOnThread(home, large, files, () => undefined, { stopMs: 300 });
+    let ended = false;
+    void at.ended.then(() => { ended = true; });
+    const since = performance.now();
+    await at.stop();
+    assert.ok(performance.now() - since < 1_300, 'not when the check is done');
+    assert.ok(ended, 'the thread has ended when stop() returns');
+  });
+
   it('says what went wrong', async () => {
     const s = await site();
     await s.close();

@@ -1,14 +1,15 @@
 // The owner's interface in a browser: who may reach it, and that its API does the owner's tasks.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { createServer, request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
+import type { Worker } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
-import { launchConfig, openNode } from '../src/app.ts';
+import { initNode, launchConfig, openNode } from '../src/app.ts';
 import { DEFAULT_RELAY, DEFAULT_RELAY_LIVE } from '../src/certificate.ts';
 import { type ModelSpec, modelDir } from '../src/meaning/model.ts';
 import { type RunningUi, startUi } from '../src/ui.ts';
@@ -731,6 +732,62 @@ describe('the interface: search by meaning', () => {
     assert.deepEqual([gone.on, gone.ready], [true, false]);
     await post('/api/meaning/on', { from: files });
     await until(get, 'the model back', (s) => s.ready);
+  });
+
+  it('can be turned on again right after an install was stopped', async () => {
+    const { get, post } = await withModel(small);
+    await post('/api/meaning/on', { from: files });
+    const [stopped, again] = await Promise.all([post('/api/meaning/stop'), post('/api/meaning/on', { from: files })]);
+    assert.equal(stopped.on, false);
+    assert.ok(again.installing, 'a new one, not the one that was stopped');
+    await until(get, 'on', (s) => s.on && s.ready);
+  });
+
+  it('stays off when the install was stopped a moment after it had put the model there', async () => {
+    const { home, get, post } = await withModel(small);
+    // The end of the thread is held back until the owner has stopped it.
+    let open: () => void = () => undefined;
+    const held = new Promise<void>((r) => { open = r; });
+    const ended = new Promise<void>((tell) => {
+      process.once('worker', (thread: Worker) => {
+        const waiting = thread.listeners('exit');
+        thread.removeAllListeners('exit');
+        thread.on('exit', (code) => { tell(); void held.then(() => { for (const hear of waiting) hear.call(thread, code); }); });
+      });
+    });
+    await post('/api/meaning/on', { from: files });
+    await ended;
+    assert.ok(existsSync(modelDir(home, small)));
+    const stopping = post('/api/meaning/stop');
+    await until(get, 'the stop', (s) => s.installing === null);
+    open();
+    const s = await stopping;
+    assert.deepEqual([s.on, s.installing, s.problem], [false, null, null]);
+    assert.deepEqual(readdirSync(join(home, 'models')), []);
+  });
+
+  it('notices when either file of the model is damaged, also while the model is open', async () => {
+    for (const name of ['model.onnx', 'vocab.bin']) {
+      const { home, get, post } = await withModel(small);
+      await post('/api/meaning/on', { from: files });
+      await until(get, 'on', (s) => s.on && s.ready);
+      const file = join(modelDir(home, small), name);
+      writeFileSync(file, Buffer.alloc(readFileSync(file).length));
+      const s = await get('/api/meaning');
+      assert.deepEqual([s.on, s.ready], [true, false], name);
+    }
+  });
+
+  it('removes what an install left behind that never finished, when the node is opened', async () => {
+    const home = tempHome();
+    initNode(home, 'file', OFFLINE).store.close();
+    const [old, young] = ['old', 'young'].map((n) => join(home, 'models', `${small.id}.new-${n}`));
+    for (const d of [old, young]) mkdirSync(d, { recursive: true });
+    utimesSync(old, 1, 1);
+    const ui = await startUi({ home, port: 0, env: { ...OFFLINE, PATH: '' }, serverCommand: { command: 'node', args: ['cli.js', 'serve'] }, version: 'test', model: small });
+    running.push(ui);
+    assert.equal((await client(ui).get('/api/meaning')).on, false);
+    assert.deepEqual([existsSync(old), existsSync(young)], [false, true]);
   });
 
   it('makes every vector anew when it had to replace the model', async () => {

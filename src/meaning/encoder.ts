@@ -7,7 +7,7 @@
 import { closeSync, openSync } from 'node:fs';
 import { join } from 'node:path';
 import { type Embedder, normalize } from './embedder.ts';
-import { floats, tensors, TokenTable } from './onnx-file.ts';
+import { floats, identityOf, tensors, TokenTable } from './onnx-file.ts';
 import { Vocab } from './vocab.ts';
 
 const HIDDEN = 384;
@@ -84,6 +84,9 @@ interface Layer { attnNorm?: Float32Array; qkv: Matrix; out: Matrix; mlpNorm: Fl
 export class Encoder implements Embedder {
   readonly id: string;
   readonly dims = HIDDEN;
+  /** The two files this was read from (`identityOf`). */
+  readonly files: string;
+  private readonly paths: [string, string];
   private readonly vocab: Vocab;
   private readonly table: TokenTable;
   private readonly inputNorm: Float32Array;
@@ -94,7 +97,9 @@ export class Encoder implements Embedder {
 
   constructor(id: string, modelPath: string, vocabPath: string) {
     this.id = id;
-    // First, because `current` goes by this file: if the model is replaced while the rest is read, it says so.
+    this.paths = [modelPath, vocabPath];
+    // First: if a file is replaced while they are read, `current` says so.
+    this.files = identityOf(...this.paths);
     this.table = new TokenTable(modelPath);
     let fd: number | undefined;
     try {
@@ -218,12 +223,9 @@ export class Encoder implements Embedder {
     }
   }
 
-  get file(): string {
-    return this.table.file;
-  }
-
+  /** Whether both files are still the ones this was read from. */
   current(): boolean {
-    return this.table.current();
+    return identityOf(...this.paths) === this.files;
   }
 
   close(): void {

@@ -24,8 +24,8 @@ export type Order =
   | { task: 'install'; home: string; spec: ModelSpec; from?: string };
 
 export type Question = { id: number; texts: string[] };
-/** `file` names the model file that made the vectors (`fileIdentity`). Without vectors, the model could not be used. */
-export type Answer = { id: number; vectors?: Float32Array[]; file?: string };
+/** `files` names the model that made the vectors (`identityOf`). Without vectors, the model could not be used. */
+export type Answer = { id: number; vectors?: Float32Array[]; files?: string };
 /** How far an install is, and at the end whether it put a model there (false: it was already there) or what went wrong. */
 export type InstallNews = { bytes: number } | { installed: boolean } | { problem: string };
 
@@ -51,7 +51,7 @@ if (order.task === 'fill') {
         model = undefined;
       }
       model ??= openModel(order.home, order.spec);
-      if (model) answer = { id, vectors: texts.map((t) => embedOrThrow(model!, t)), file: model.file };
+      if (model) answer = { id, vectors: texts.map((t) => embedOrThrow(model!, t)), files: model.files };
     } catch {
       try { model?.close(); } catch { /* its file is already closed */ }
       model = undefined;

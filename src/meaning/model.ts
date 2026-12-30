@@ -5,11 +5,10 @@
 // revision and must have exactly the hash below; a file that does not is deleted unread. The files
 // hold numbers and a word list. Nothing in them is executed.
 import { createHash } from 'node:crypto';
-import { chmodSync, closeSync, createReadStream, createWriteStream, fsyncSync, mkdirSync, mkdtempSync, openSync, readdirSync, readSync, renameSync, rmSync, statSync, writeSync } from 'node:fs';
+import { chmodSync, closeSync, createReadStream, fsyncSync, mkdirSync, mkdtempSync, openSync, readdirSync, readSync, renameSync, rmSync, statSync, writeSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { pipeline } from 'node:stream/promises';
 import { type Encoder, MODEL_FILE, openEncoder, VOCAB_FILE } from './encoder.ts';
-import { fileIdentity } from './onnx-file.ts';
+import { identityOf } from './onnx-file.ts';
 import { buildVocab } from './vocab.ts';
 
 export interface ModelFile {
@@ -71,7 +70,7 @@ export function isInstalled(home: string, spec: ModelSpec = MODEL): boolean {
 
 /** Names the two installed files. Another model, or one written over, has another name. Undefined if they are not there. */
 export function installedAs(home: string, spec: ModelSpec = MODEL): string | undefined {
-  return isInstalled(home, spec) ? kept(spec).map((f) => fileIdentity(join(modelDir(home, spec), f.name))).join(' ') : undefined;
+  return isInstalled(home, spec) ? identityOf(...kept(spec).map((f) => join(modelDir(home, spec), f.name))) : undefined;
 }
 
 /** Whether both files can be read and are exactly the expected ones. Takes a moment. */
@@ -108,23 +107,28 @@ export function removeLeftovers(home: string, spec: ModelSpec = MODEL): void {
   for (const old of leftovers(home, spec)) try { if (Date.now() - lastWrite(old) > 60 * 60 * 1000) rmSync(old, { recursive: true, force: true }); } catch { /* it is gone */ }
 }
 
+/** Writes a file as its pieces arrive. It is open only while this runs: afterwards its folder can be removed. */
+async function write(pieces: AsyncIterable<Uint8Array>, target: string, file: ModelFile, onProgress?: (bytes: number) => void): Promise<void> {
+  const fd = openSync(target, 'w', 0o600);
+  let bytes = 0;
+  try {
+    for await (const piece of pieces) {
+      bytes += piece.length;
+      if (bytes > file.bytes) throw new ModelError(`${file.name} is larger than expected. Nothing was installed.`);
+      writeSync(fd, piece);
+      onProgress?.(piece.length);
+    }
+  } finally {
+    closeSync(fd);
+  }
+}
+
 async function download(file: ModelFile, target: string, get: typeof fetch, onProgress?: (bytes: number) => void, signal?: AbortSignal): Promise<void> {
   // The request says nothing about the user, the node or its version.
   const res = await get(file.url, { headers: { 'user-agent': 'pai-node' }, ...(signal && { signal }) })
     .catch(() => { signal?.throwIfAborted(); throw new ModelError('The model could not be downloaded. Check the connection and try again: nothing was changed.'); });
   if (!res.ok || !res.body) throw new ModelError(`${file.name} could not be downloaded (HTTP ${res.status}).`);
-  const fd = openSync(target, 'w', 0o600);
-  let bytes = 0;
-  try {
-    for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
-      bytes += chunk.length;
-      if (bytes > file.bytes) throw new ModelError(`${file.name} is larger than expected. Nothing was installed.`);
-      writeSync(fd, chunk);
-      onProgress?.(chunk.length);
-    }
-  } finally {
-    closeSync(fd);
-  }
+  await write(res.body as unknown as AsyncIterable<Uint8Array>, target, file, onProgress);
 }
 
 /** Copies a piece at a time, so that `signal` can stop it. */
@@ -133,13 +137,7 @@ async function copy(from: string, to: string, file: ModelFile, onProgress?: (byt
     const source = statSync(from);
     // A pipe, for example, might never end.
     if (!source.isFile() || source.size !== file.bytes) throw new ModelError(`${file.name} is not the expected file. Nothing was installed.`);
-    const counted = async function* (pieces: AsyncIterable<Buffer>): AsyncGenerator<Buffer> {
-      for await (const piece of pieces) {
-        onProgress?.(piece.length);
-        yield piece;
-      }
-    };
-    await pipeline(createReadStream(from, { highWaterMark: 1 << 20 }), counted, createWriteStream(to, { mode: 0o600 }), { ...(signal && { signal }) });
+    await write(createReadStream(from, { highWaterMark: 1 << 20, ...(signal && { signal }) }), to, file, onProgress);
   } catch (err) {
     if (err instanceof ModelError) throw err;
     throw new ModelError(`Cannot copy ${from} (${(err as NodeJS.ErrnoException).code ?? 'unexpected error'}). Nothing was changed.`);

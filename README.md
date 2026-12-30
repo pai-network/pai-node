@@ -438,7 +438,7 @@ Every push and pull request runs these on GitHub Actions ([`.github/workflows/ci
 | `desktop/test/app.test.mjs` (run in `desktop/`) | The desktop app, started for real: the setup screen in a page without Node access, the launch configuration as a working MCP server, the count and the notification when something starts to wait |
 | `test/ui.test.ts` | The interface: the token, the `Host` and origin checks, no CORS and no cookies, the page's content security policy; then every owner task through its API, next to an agent process on the same home |
 
-Every tool result and error in the tests is validated against that tool's own output schema. At protocol commit `e92b91a`, `npm test` runs 652 tests in 152 suites.
+Every tool result and error in the tests is validated against that tool's own output schema. At protocol commit `e92b91a`, `npm test` runs 658 tests in 152 suites.
 
 Layout: `src/node.ts` holds the protocol rules, `src/owner.ts` the owner-only operations, `src/server.ts` the MCP wiring, `src/store.ts` and `src/keystore.ts` storage and keys, `src/identity.ts`, `src/certificate.ts` and `src/backup.ts` the recovery key, the node certificate and backups, `src/restore.ts` the restore plan, `src/app.ts` creating, opening and restoring a node, `src/link/` devices, `src/meaning/` search by meaning, `src/cli.ts` the command line, `src/ui.ts` the interface's server and API. The page itself is `ui/` (plain HTML, CSS and JavaScript modules, no build step).
 

@@ -46,13 +46,15 @@ describe('the encoder', () => {
 
   it('refuses a file that is cut short or is not this model', () => {
     const model = readFileSync(join(dir, 'model.onnx'));
-    const cases = { 'cut short': model.subarray(0, model.length - 1000), empty: Buffer.alloc(0), 'another file': Buffer.from('not a model at all') };
+    const cases = { 'cut short': model.subarray(0, model.length - 1000), empty: Buffer.alloc(0), 'another file': Buffer.from('not a model at all'), 'only zeros, as after a power cut': Buffer.alloc(model.length) };
     for (const [name, bytes] of Object.entries(cases)) {
       const at = join(dir, name);
       mkdirSync(at);
       writeFileSync(join(at, 'model.onnx'), bytes);
       writeFileSync(join(at, 'vocab.bin'), readFileSync(join(dir, 'vocab.bin')));
+      const since = performance.now();
       assert.throws(() => openEncoder(at, 'small'), Error, name);
+      assert.ok(performance.now() - since < 1000, `${name}: without reading all of it`);
     }
   });
 });

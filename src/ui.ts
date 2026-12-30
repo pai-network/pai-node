@@ -226,6 +226,7 @@ export async function startUi(opts: UiOptions): Promise<RunningUi> {
   let installProblem: string | undefined;
   // The model that was last found to work (`installedAs`), so that a page that stays open does not keep it busy.
   let working: string | undefined;
+  let closing = false;
   let allowedHosts = new Set<string>();
   let allowedOrigins = new Set<string>();
 
@@ -356,14 +357,15 @@ export async function startUi(opts: UiOptions): Promise<RunningUi> {
   /** Search by meaning, as the page shows it. */
   async function meaningState(): Promise<Record<string, unknown>> {
     const { home: at, node } = ready();
-    const s = node.meaning!.status();
-    const there = s.on ? installedAs(at, model) : undefined;
+    const there = node.meaning!.enabled() ? installedAs(at, model) : undefined;
     if (there !== working) working = there !== undefined && await node.meaning!.works() ? there : undefined;
+    // Only now, after the wait: an install can have ended meanwhile, and the page must not see half of that.
+    const s = node.meaning!.status();
     return {
       ...s,
       // On, but the model is missing or cannot be used: after a restore, for example. Search matches words meanwhile.
-      ready: there !== undefined && there === working,
-      installing: installing ? { bytes: installing.bytes, copying: installing.copying } : null,
+      ready: s.on && there !== undefined && there === working,
+      installing: installing && !installing.cancelled ? { bytes: installing.bytes, copying: installing.copying } : null,
       problem: installProblem ?? null,
       model: { name: model.name, license: model.license, source: model.source, bytes: model.files.model.bytes + model.files.tokenizer.bytes },
     };
@@ -376,7 +378,7 @@ export async function startUi(opts: UiOptions): Promise<RunningUi> {
     const mine: NonNullable<typeof installing> = { ...at, bytes: 0, copying: from !== undefined };
     installing = mine;
     void at.ended.then((end) => {
-      installing = undefined;
+      if (installing === mine) installing = undefined;
       if (opened !== n) return; // The interface was closed.
       if ('problem' in end) {
         if (!mine.cancelled) installProblem = end.problem;
@@ -651,10 +653,13 @@ export async function startUi(opts: UiOptions): Promise<RunningUi> {
     },
 
     'GET /api/meaning': () => meaningState(),
-    'POST /api/meaning/on': (body) => {
+    'POST /api/meaning/on': async (body) => {
       const n = ready();
       const from = optStr(body, 'from');
-      if (!installing) startInstall(n, from === undefined ? undefined : userPath(from));
+      const folder = from === undefined ? undefined : userPath(from);
+      // One that was stopped a moment ago, in another window for example, ends first.
+      if (installing?.cancelled) await installing.stop();
+      if ((!installing || installing.cancelled) && !closing) startInstall(n, folder);
       return meaningState();
     },
     // Stops only an install that is on its way. If search by meaning is on already, it stays on.
@@ -854,6 +859,7 @@ export async function startUi(opts: UiOptions): Promise<RunningUi> {
     port,
     token,
     close: () => new Promise<void>((done) => {
+      closing = true;
       clearInterval(timer);
       clearInterval(updateTimer);
       const stopped = worker ? worker.stop() : Promise.resolve();
