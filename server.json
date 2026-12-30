@@ -1,0 +1,43 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.pai-network/pai-node",
+  "title": "PAI home node",
+  "description": "Memory about you, kept on your own computer and shared by the AI assistants you choose.",
+  "repository": {
+    "url": "https://github.com/pai-network/pai-node",
+    "source": "github"
+  },
+  "version": "0.1.0",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "pai-node",
+      "version": "0.1.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "serve"
+        }
+      ],
+      "environmentVariables": [
+        {
+          "name": "PAI_CLIENT_KEY",
+          "description": "The client key of this assistant, shown once by \"pai-node agent add\" or the Assistants page.",
+          "isRequired": true,
+          "isSecret": true,
+          "format": "string"
+        },
+        {
+          "name": "PAI_NODE_HOME",
+          "description": "The node's folder, if it is not ~/.pai-node.",
+          "isRequired": false,
+          "isSecret": false,
+          "format": "filepath"
+        }
+      ]
+    }
+  ]
+}

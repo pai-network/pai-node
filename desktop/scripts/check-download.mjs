@@ -88,6 +88,14 @@ try {
   const cli = spawnSync(binary, [join(app, 'Contents', 'Resources', 'app', 'node', 'dist', 'cli.js'), '--version'], { encoding: 'utf8', timeout: 60_000, env: { PATH: process.env.PATH, HOME: process.env.HOME, ELECTRON_RUN_AS_NODE: '1' } });
   check(cli.status === 0, `it runs the node's command line (${text(cli).split('\n')[0]})`, text(cli));
 
+  // What the app tells macOS about itself, and what travels with it.
+  const info = JSON.parse(execFileSync('plutil', ['-convert', 'json', '-o', '-', join(app, 'Contents', 'Info.plist')], { encoding: 'utf8' }));
+  const asks = Object.keys(info).filter((key) => /UsageDescription$/.test(key));
+  check(asks.length === 0, 'it claims no need for the camera, the microphone or Bluetooth', asks.join('\n'));
+  check(info.NSAppTransportSecurity?.NSAllowsArbitraryLoads !== true, 'it does not lift App Transport Security for every address');
+  check(info.LSMinimumSystemVersion === '13.0', `it asks for macOS 13 or later, as the documents say (${info.LSMinimumSystemVersion})`);
+  check(['LICENSE.electron.txt', 'LICENSES.chromium.html'].every((name) => existsSync(join(app, 'Contents', 'Resources', name))), 'the licences of Electron and Chromium are inside the app');
+
   if (adHoc) {
     console.log('\nThis build is signed ad hoc. It runs on the Mac that built it; any other Mac refuses it.');
     console.log('For a build to hand out, package with PAI_SIGN_IDENTITY and PAI_NOTARY_PROFILE set (see the README).');
@@ -98,6 +106,7 @@ try {
       execFileSync('cp', [join(out, dmg), image]);
       quarantine(image);
       check(run('xcrun', ['stapler', 'validate', image]).status === 0, 'the ticket is stapled to the disk image');
+      check(/^Identifier=net\.painetwork\.node\.dmg$/m.test(text(run('codesign', ['-d', '--verbose=2', image]))), 'the disk image is signed under its own name');
       const open = run('spctl', ['-a', '-vvv', '-t', 'open', '--context', 'context:primary-signature', image]);
       check(open.status === 0 && /source=Notarized Developer ID/.test(text(open)), 'Gatekeeper\'s assessment accepts the disk image, marked as downloaded', text(open));
       mounted = join(work, 'volume');

@@ -162,7 +162,7 @@ A cloud that serves many users keeps one state per user. Every pairing generates
 
 **AI apps on a second computer.** A person with the same AI app on two computers has one home node (§2.2), on one of them. The other computer runs a **device bridge** (spec §5.11): toward the AI app it serves the six tools over stdio; toward the node it is a paired device of category `computer`, with one pairing per AI app, that serves reads from its cache and sends saves through the inbox. It works away from home, because the path goes through the relay. Asking the owner inside the conversation is not possible through a bridge; what needs the owner waits in the node's review queue. Not built yet.
 
-**A home node on a NAS or a router.** Devices are unaffected: the node only needs outgoing internet access. Computers in the home connect with the bridge. Two things would be new: the interface must be reachable from another machine, with a real sign-in and an encrypted connection instead of today's per-start token on the loopback address; and keys live in a file or behind a passphrase. `pai-node run` is the first piece. The node has not been run on Linux yet.
+**A home node on a NAS or a router.** Devices are unaffected: the node only needs outgoing internet access. Computers in the home connect with the bridge. Two things would be new: the interface must be reachable from another machine, with a real sign-in and an encrypted connection instead of today's per-start token on the loopback address; and keys live in a file or behind a passphrase. `pai-node run` is the first piece. The node's tests run on Linux; it has not been used on a NAS or a router.
 
 ## 8. Order of work
 

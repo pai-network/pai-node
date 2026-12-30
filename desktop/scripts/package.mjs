@@ -51,6 +51,12 @@ cpSync(join(desktop, 'main.mjs'), join(staged, 'main.mjs'));
 cpSync(join(desktop, 'mark.mjs'), join(staged, 'mark.mjs'));
 writeFileSync(join(staged, 'package.json'), JSON.stringify({ name: self.name, productName: self.productName, version: node.version, description: self.description, license: self.license, type: 'module', main: 'main.mjs' }, null, 2) + '\n');
 for (const name of ['dist', 'ui', 'protocol', 'package.json', 'package-lock.json', 'LICENSE']) cpSync(join(nodeRepo, name), join(staged, 'node', name), { recursive: true });
+// "private" only keeps the package off npm until its release: the app is the same with and without it,
+// so it is left out, and a build made before that line is removed is the build of the release.
+{
+  const { private: _unpublished, ...manifest } = JSON.parse(readFileSync(join(staged, 'node', 'package.json'), 'utf8'));
+  writeFileSync(join(staged, 'node', 'package.json'), JSON.stringify(manifest, null, 2) + '\n');
+}
 run('npm', ['ci', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund'], join(staged, 'node'));
 
 // 2. The icon, drawn rather than stored.
@@ -97,6 +103,25 @@ if (process.platform === 'darwin') {
   });
 }
 
+// 3c. What the packager leaves in or out that this app does not want, put right before signing seals it.
+if (process.platform === 'darwin') {
+  const bundle = join(appDir, `${self.productName}.app`);
+  const plist = join(bundle, 'Contents', 'Info.plist');
+  const info = JSON.parse(execFileSync('plutil', ['-convert', 'json', '-o', '-', plist], { encoding: 'utf8' }));
+  // Electron's template says the app needs the camera, the microphone and Bluetooth, and lifts App
+  // Transport Security for every address. This app asks for none of those and loads one page, from
+  // the loopback address.
+  for (const key of Object.keys(info)) if (/^NS\w+UsageDescription$/.test(key)) run('plutil', ['-remove', key, plist]);
+  if (info.NSAppTransportSecurity !== undefined) {
+    run('plutil', ['-replace', 'NSAppTransportSecurity', '-json', JSON.stringify({ NSAllowsLocalNetworking: true }), plist]);
+  }
+  // The licences of Electron and Chromium travel inside the app: the zip and the disk image hold nothing else.
+  for (const name of ['LICENSE', 'LICENSES.chromium.html']) {
+    if (!existsSync(join(appDir, name))) throw new Error(`The packager left no ${name} beside the app: the licences of Electron and Chromium must ship with it.`);
+    cpSync(join(appDir, name), join(bundle, 'Contents', 'Resources', name === 'LICENSE' ? 'LICENSE.electron.txt' : name));
+  }
+}
+
 // 4. On a Mac: sign, and with a Developer ID also notarize, staple and make a disk image (scripts/sign.mjs).
 if (process.platform === 'darwin') {
   const bundle = join(appDir, `${self.productName}.app`);
@@ -120,7 +145,8 @@ if (process.platform === 'darwin') {
       notarize(upload, profile, log);
       staple(bundle);
       makeDmg(bundle, image, self.productName);
-      codesign(['--force', '--sign', identity, '--timestamp', image], identity);
+      // Named, or the signature would carry the temporary file name as its identifier.
+      codesign(['--force', '--sign', identity, '--timestamp', '--identifier', 'net.painetwork.node.dmg', image], identity);
       notarize(image, profile, log);
       staple(image);
       zipApp(bundle, `${stem}.zip`);

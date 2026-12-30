@@ -13,6 +13,7 @@
 import { b64u, randomBytes } from '../crypto.ts';
 import type { PaiNode } from '../node.ts';
 import { parseDevMap, RelayClient, RelayError } from '../wire/relay-client.ts';
+import { DEFAULT_RELAY, DEFAULT_RELAY_LIVE } from '../certificate.ts';
 import { type Link, LinkError } from './link.ts';
 
 export interface WorkerOptions {
@@ -24,6 +25,8 @@ export interface WorkerOptions {
   log?: (line: string) => void;
   /** The relay that holds pairing-code drops, if it is not the node's own. Defaults to PAI_DEFAULT_RELAY. */
   defaultRelay?: string;
+  /** Whether the built-in default relay is in service. Defaults to DEFAULT_RELAY_LIVE; tests set it. */
+  defaultRelayLive?: boolean;
   /** How often the node inbox is fetched when no "new" event asked for it. Tests pass 0 to fetch on every pass. */
   pollEveryMs?: number;
 }
@@ -37,6 +40,8 @@ export interface TickReport {
   pairingRequests: number;
   /** Set when the relay could not be reached or refused; the next tick tries again. */
   problem?: string;
+  /** True when this pass sent nothing because there was nothing to send and the default relay is not in service yet. */
+  quiet?: boolean;
 }
 
 const UPLINK_PAGES_PER_TICK = 10;
@@ -132,6 +137,16 @@ export class LinkWorker {
       // A node that another node has replaced serves no devices (spec 10.3): nothing is fetched, queued or sent.
       if (this.node.stopped()) return (this.status = { ...report, problem: 'moved' });
       if (!this.link.config() || !this.link.acquireLease(this.holder, this.now())) return (this.status = report);
+      // The built-in default relay is not in service yet. A node that names it and has no device, no
+      // invitation and nothing to send has no reason to reach it, so it sends nothing at all: its inbox
+      // is registered on the first pass after the owner starts to pair a device (spec 7.2: "when it can").
+      // "Registered" counts only for this inbox on this relay: after a change of relay or of keys it is asked afresh.
+      const waiting = this.link.config()!;
+      const registered = this.inboxReady && this.client?.url === waiting.relay && this.registeredInbox === waiting.inbox;
+      if (!registered && !(this.opts.defaultRelayLive ?? DEFAULT_RELAY_LIVE) && waiting.relay === DEFAULT_RELAY && this.link.idle()) {
+        // This process holds the link and has nothing wrong with it: it is active, and quiet.
+        return (this.status = { ...report, active: true, quiet: true });
+      }
       // With nothing paired, invited or waiting, the only reason to reach the relay is to register the
       // node's inbox (spec 7.2: "when it can"). If the relay cannot be reached, that is tried again
       // every ten minutes, not on every pass.

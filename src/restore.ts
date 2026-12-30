@@ -100,8 +100,11 @@ export interface RestorePlan {
   ignored: { path: string; reason: 'bad_signature' | 'old_format' }[];
   /** Set when the owner said the old node was stolen. */
   stolen?: { seq: number; earlier_certificate: boolean };
-  /** Newer backups that could not be decrypted or checked. What they record is NOT carried over; the owner must confirm. */
-  unreadable: { path: string; seq: number; created_at: string; problem: string }[];
+  /**
+   * Newer backups that could not be decrypted or checked, and files named as backups whose header cannot be read
+   * (those have no `seq` or `created_at`: they may be newer). What they record is NOT carried over; the owner must confirm.
+   */
+  unreadable: { path: string; seq?: number; created_at?: string; problem: string }[];
   carry_over: CarryItem[];
   devices: {
     /** Get the new certificate and a snapshot. */
@@ -370,7 +373,7 @@ function prepare(folder: string, pointedAt: string | undefined, keys: RecoveryKe
 
   const excludePaths = choices.exclude ?? [];
   for (const path of excludePaths) {
-    if (!signed.some((b) => same(b.path, path))) throw new BackupError(`Cannot exclude ${path}: it is not one of your backups in this folder.`);
+    if (!signed.some((b) => same(b.path, path)) && !scanned.damaged.some((d) => same(d.path, path))) throw new BackupError(`Cannot exclude ${path}: it is not one of your backups in this folder.`);
   }
   const excluded = (b: BackupFile): boolean => excludePaths.some((path) => same(path, b.path));
   const usable = signed.filter((b) => !excluded(b));
@@ -433,6 +436,10 @@ function prepare(folder: string, pointedAt: string | undefined, keys: RecoveryKe
       readable.set(f.path, false);
       unreadable.push({ path: f.path, seq: f.header.seq, created_at: f.header.created_at, problem: err.message });
     }
+  }
+  // A file whose header cannot be read may be the newest backup, half synced. It is named unless the owner left it out.
+  for (const d of scanned.damaged) {
+    if (!excludePaths.some((e) => same(e, d.path))) unreadable.push(d);
   }
   // After a theft the earlier backups are read too, only to compare device keys (below). One that cannot be read is no obstacle.
   const older: Read[] = [];

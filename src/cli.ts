@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { initNode, launchConfig, type OpenNode, openNode, restoreNode, type ServerCommand } from './app.ts';
+import { initNode, launchConfig, type OpenNode, openNode, restoreNode, type ServerCommand, stableRuntime } from './app.ts';
 import { BackupError } from './backup.ts';
 import { CertificateError } from './certificate.ts';
 import { planRestore, type RestoreChoices, type RestorePlan } from './restore.ts';
@@ -217,7 +217,7 @@ function showRestorePlan(plan: RestorePlan): void {
     tell(`You said the old node was stolen. Backups under certificate ${plan.stolen.seq} may have been written by whoever has it.`);
     if (!plan.stolen.earlier_certificate) tell('There is no backup under an earlier certificate to compare with: check the devices below yourself.');
   }
-  for (const u of plan.unreadable) tell(`! A newer backup cannot be read: ${u.path} (${u.problem}) What it records will NOT be carried over.`);
+  for (const u of plan.unreadable) tell(`! ${u.seq === undefined ? 'A file that may be a newer backup' : 'A newer backup'} cannot be read: ${u.path} (${u.problem}) What it records will NOT be carried over.`);
   if (plan.carry_over.length > 0) tell('Carried over from newer backups (a restore never brings back what was forgotten or removed later):');
   for (const c of plan.carry_over) {
     const what = c.action === 'forget' ? 'forget memory' : c.action === 'delete' ? 'delete waiting proposal' : c.action === 'remove' ? `remove ${c.kind}` : c.action === 'narrow' ? 'narrow grant' : c.action === 'unpair' ? 'unpair' : 'stricter settings for';
@@ -306,7 +306,8 @@ function describeMemory(m: Memory, extra: string[] = []): string {
 function serverCommand(): ServerCommand {
   const self = fileURLToPath(import.meta.url);
   // Inside the desktop app the runtime is the app's own binary, which acts as Node only when told to.
-  return { command: process.execPath, args: [self, 'serve'], ...(process.versions.electron && { env: { ELECTRON_RUN_AS_NODE: '1' } }) };
+  if (process.versions.electron) return { command: process.execPath, args: [self, 'serve'], env: { ELECTRON_RUN_AS_NODE: '1' } };
+  return { command: stableRuntime(process.execPath, process.env.PATH), args: [self, 'serve'] };
 }
 
 function printKey(n: OpenNode, name: string, clientKey: string): void {
@@ -566,6 +567,7 @@ async function main(): Promise<void> {
     try {
       for (let i = 0; i < 5; i++) {
         const report = await worker.tick();
+        if (report.quiet) return;
         if (!report.active) return out('The PAI app is running and will pass this on within a few seconds.');
         if (report.problem) return out(`The relay could not be reached (${report.problem}). It will be sent the next time the PAI app or "pai-node run" is running.`);
         if (link.outbox(1).length === 0) return;
@@ -1116,6 +1118,8 @@ async function main(): Promise<void> {
 main().catch((e: unknown) => {
   if (e instanceof UsageError || e instanceof LinkError || e instanceof OwnerError || e instanceof ToolError || e instanceof BackupError || e instanceof CertificateError || e instanceof RecoveryKeyError || e instanceof NotInitializedError || e instanceof NodeLockedError) {
     err(e.message);
+  } else if ((e as NodeJS.ErrnoException | null)?.code === 'EADDRINUSE') {
+    err('That port is already in use. Choose another with --port, or leave --port out and a free one is chosen.');
   } else {
     err(e instanceof Error ? (e.stack ?? e.message) : String(e));
   }

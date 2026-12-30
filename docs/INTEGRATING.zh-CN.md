@@ -302,7 +302,8 @@ systemPrompt += "\n\n" + device.context(limit = 20)
 
 存储可以是任何带有 `load()` 和 `save(state)` 的对象。状态是每个用户一份 JSON 文档：密钥、配对信息、流的位置、缓存、排队的消息和待处理的事件。
 
-- `FileStorage` 每个用户写一个文件，只有进程所有者可读（Dart 的版本只在 macOS 和 Linux 上做到这一点，见它的 README）。在服务器上，它适合开发和小规模部署。在手机 app 里，请给 Dart、Swift 或 Kotlin 的版本传入一个密钥，这样文件是加密的；密钥放在 Keychain 或 Android Keystore 里，三份 README 都有写法。
+- `FileStorage` 每个用户写一个文件，只有进程所有者可读（Dart 的版本只在 macOS 和 Linux 上做到这一点，见它的 README）。在服务器上，它适合开发和小规模部署。每次保存都是写一个新文件再替换旧文件，所以旧文件的内容（包括主人后来删掉的记忆）会留在磁盘的空闲空间里，直到文件系统重新用到那里。请把这个文件夹放在加密的磁盘上。在手机 app 里，请给 Dart、Swift 或 Kotlin 的版本传入一个密钥，这样文件是加密的，旧文件留下的内容也是；密钥放在 Keychain 或 Android Keystore 里，三份 README 都有写法。
+- Python SDK 的 `SqliteStorage` 会在数据库文件里覆盖它替换掉的内容，前提是当时没有别的连接在读这个文件（它的 `delete` 和 `finish_erasing` 会告诉你有没有做到）；这个文件同样要放在加密的磁盘上。
 - 生产环境请把状态存进你的数据库，并用密钥服务里的密钥加密。
 - 绝不要把两个用户放进同一份状态，也绝不要用旧的状态副本覆盖新的：序号会重复，已删除的记忆会回来。
 - 各个 SDK 的状态结构相同。

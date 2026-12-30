@@ -51,7 +51,7 @@ The desktop app and the browser interface show the same pages. This guide calls 
 
 ### Option 1: the desktop app (recommended)
 
-The app is for Macs with Apple silicon. It is signed with a Developer ID and notarized by Apple, so macOS does not block it. The first time you open it, macOS asks once whether to open an app downloaded from the internet: choose "Open". Download the disk image, a file named like `PAI-0.1.0-mac-arm64.dmg`, from the [Releases page](https://github.com/pai-network/pai-node/releases).
+The app is for Macs with Apple silicon, on macOS 13 or later. It is signed with a Developer ID and notarized by Apple, so macOS does not block it. The first time you open it, macOS asks once whether to open an app downloaded from the internet: choose "Open". Download the disk image, a file named like `PAI-0.1.0-mac-arm64.dmg`, from the [Releases page](https://github.com/pai-network/pai-node/releases).
 
 1. Open the disk image and drag PAI onto the Applications folder beside it. Then open PAI from Applications.
 2. If you opened the app from somewhere else, it asks on first start whether to move to the Applications folder. **Choose "Move to Applications".** Assistants remember where the app is; if it moves later, they lose the node.
@@ -61,9 +61,13 @@ The menu bar item's menu has "Open at login". Turn it on so the daily backup is 
 
 ### New versions
 
-The app does not update itself. While it is open, it asks GitHub at most once a day whether a newer version has been released, and if so the Overview page says "Version … is available" with a link to the download page. Install the new version over the old one; your memory stays where it is.
+The app does not update itself. While it is open, it asks GitHub at most once a day whether a newer version has been released, and if so the Overview page says "Version … is available" with a link to the download page. To install it, quit PAI from the menu bar item, then drag the new version onto Applications and choose to replace the old one. Your memory stays where it is. To check a download before you open it, see the release's notes: they give its SHA-256.
 
-Apart from the relay that devices go through (section 17), that question is the only thing the app sends anywhere by itself. It carries nothing about you or your node: no name, no identity, not even which version you run. GitHub sees the internet address it came from, as it does when you download the app. To turn it off, start the app or `pai-node ui` with `PAI_NO_UPDATE_CHECK=1` set.
+That question is the only thing the app sends anywhere by itself until you pair a device (section 17): a node on PAI's default relay sends that relay nothing before then. It carries nothing about you or your node: no name, no identity, not even which version you run. GitHub sees the internet address it came from, as it does when you download the app. To turn it off, start the app or `pai-node ui` with `PAI_NO_UPDATE_CHECK=1` set. For the app, quit it and start it from Terminal:
+
+```bash
+open -a PAI --env PAI_NO_UPDATE_CHECK=1
+```
 
 ### Option 2: the npm package
 
@@ -73,13 +77,15 @@ For the command line and the browser interface, on a Mac, Windows or Linux compu
 npm install -g pai-node
 ```
 
-Then open the browser interface with `pai-node ui`. Where this guide writes `node dist/cli.js`, write `pai-node`. To get a new version later, run the same command again.
+Then open the browser interface with `pai-node ui`. Where this guide writes `node dist/cli.js`, write `pai-node`. To get a new version later, run the same command again. `npm uninstall -g pai-node` removes the program and leaves your memory; "Removing PAI" in section 14 has the rest.
 
 ### Option 3: from source
 
 You need Node.js 24 or later.
 
 ```bash
+git clone https://github.com/pai-network/pai-node.git
+cd pai-node
 npm install && npm run build
 ```
 
@@ -598,6 +604,12 @@ Backups written by earlier versions of the node cannot be read any more. If the 
 **I want to start over.**
 Quit the app and every AI client, and delete the node's folder (`~/.pai-node` by default). If you used the macOS keychain, also delete the entry named "PAI node database key" in Keychain Access. This deletes all your memory for good, unless you have a backup and the recovery key.
 
+**Removing PAI.**
+1. In each AI client, remove the `pai` entry from its MCP settings (the one you pasted in section 5).
+2. In the app, turn "Open at login" off in the menu bar item's menu, then choose "Quit PAI".
+3. Move PAI from Applications to the Trash. With the npm package, run `npm uninstall -g pai-node` instead.
+4. Your memory is still on the computer. To delete it too, follow "I want to start over" above. Backups stay in the folder you chose until you delete them.
+
 ---
 
 ## 15. What it cannot do yet
@@ -654,7 +666,7 @@ Levels are `low`, `medium`, `high` and `restricted`.
 
 Besides the assistants on this computer, AI hardware can connect too: a ring, earbuds, glasses, a desk device, or the maker's cloud service behind them.
 
-**Where it stands:** this part is built and runs end to end on one computer with simulated devices. PAI does not operate a public relay yet, so for now it is for internal testing, not for pairing products you can buy.
+**Where it stands:** this part is built and runs end to end on one computer with simulated devices. PAI does not operate a public relay yet, so for now it is for testing on your own machines, not for pairing products you can buy.
 
 ### How a device connects
 
@@ -676,7 +688,7 @@ node dist/cli.js init --relay https://relay.example
 
 **The Devices page appears only when there is something to do on it.** A node on PAI's default relay cannot pair anything while that relay does not exist, so the app leaves the page out of its menu. It shows the page for a node that names a relay of your own, as above, and for a node that already has a device or an invitation. To see it on any node, start the app or `pai-node ui` with `PAI_SHOW_DEVICES=1` set.
 
-On a node that names the default relay, change the relay with `pai-node relay set https://relay.example`; the page then appears.
+On a node that names the default relay, change the relay with `pai-node relay set https://relay.example`; the page then appears. With the desktop app alone there is no `pai-node` command: section 12 shows how to run the same commands with the app. To show the page without changing the relay, quit the app and start it with `open -a PAI --env PAI_SHOW_DEVICES=1`.
 
 The Devices page shows "Through …" with the relay's address. "Change relay" next to it asks for the new address and your recovery key. A relay can be changed only while no device is paired.
 
