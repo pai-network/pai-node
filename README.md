@@ -19,6 +19,8 @@ It implements most of the **Core node** profile of [PAI Protocol 0.1](https://gi
 
 **Status:** 0.1, the first public release, for testing. License: Apache-2.0. Changes are in [CHANGELOG.md](CHANGELOG.md).
 
+**This page describes `main`, which is ahead of the release.** The Mac app and the npm package are version 0.1.0; its README and guide are at the tag [`v0.1.0`](https://github.com/pai-network/pai-node/tree/v0.1.0). Not in 0.1.0, and marked "after 0.1.0" below or listed under "Unreleased" in the changelog: search by meaning and the list of similar memories, the Swift and Kotlin device SDKs with the Flutter example, and the relay's changes for hosting.
+
 **Using it:** the step-by-step guide for owners is [docs/GUIDE.md](docs/GUIDE.md) ([中文](docs/GUIDE.zh-CN.md)). This README is the technical overview.
 
 ## Quickstart (about five minutes)
@@ -126,7 +128,7 @@ starts a small web server on this computer and opens it in your browser. It stay
 | Setup (first run) | Create the node and write down the recovery key, which you then check by typing two of its groups; or restore from a backup folder with your recovery key, after reading what the restore will do |
 | Overview | How many memories, what waits for you, what to do next, recent activity |
 | Review | Approve or reject proposals that wait for you, file one under the suggested category, discard or keep quarantined items, answer requests to forget |
-| Memories | Search and read your memories with their history, add one, mark one confirmed, forget one; see the memories that say they were derived from one you have forgotten; turn search by meaning on or off, and go through the pairs of memories that are about the same thing |
+| Memories | Search and read your memories with their history, add one, mark one confirmed, forget one; see the memories that say they were derived from one you have forgotten; and, after 0.1.0, turn search by meaning on or off and go through the pairs of memories that are about the same thing |
 | Import | Bring over what another assistant (ChatGPT, Claude, Gemini or any other) remembers about you: copy a request into that assistant, paste its answer, then change categories, remove statements and accept them one by one or all at once |
 | Assistants | Add an assistant from a preset and copy its client key and launch configuration (shown once), add and revoke grants, replace or revoke its key, the two per-assistant switches |
 | Activity | The audit log, for everyone or one assistant |
@@ -213,8 +215,8 @@ These parts are in this repository:
 | Device SDK (Python) | `sdk/python/` | `pip install -e sdk/python`; see its [README](sdk/python/README.md) |
 | Device SDK (Dart, for Flutter apps) | `sdk/dart/` | A path dependency for now; see its [README](sdk/dart/README.md) |
 | A small phone app on the Dart SDK | `sdk/flutter-example/` | In the iOS Simulator, an Android emulator, or on your own phone; see its [README](sdk/flutter-example/README.md) |
-| Device SDK (Swift, for iOS and Mac apps) | `sdk/swift/` | A local package for now; see its [README](sdk/swift/README.md) |
-| Device SDK (Kotlin, for Android apps and the JVM) | `sdk/kotlin/` | Included in your build from a copy of this repository for now; see its [README](sdk/kotlin/README.md) |
+| Device SDK (Swift, for iOS and Mac apps; after 0.1.0) | `sdk/swift/` | A local package for now; see its [README](sdk/swift/README.md) |
+| Device SDK (Kotlin, for Android apps and the JVM; after 0.1.0) | `sdk/kotlin/` | Included in your build from a copy of this repository for now; see its [README](sdk/kotlin/README.md) |
 
 **See all of it work on this computer**, with nothing leaving it:
 
@@ -278,7 +280,7 @@ Run `node dist/cli.js --help` for the full list. In short:
 | Answer an agent's request to forget | `queue forget-approve <request>`, `queue forget-reject <request>` |
 | Read, add, confirm and forget memories | `memory list`, `memory show`, `memory history`, `memory add`, `memory confirm`, `memory forget` |
 | List memories derived from one you have forgotten | `memory derived` |
-| Search by meaning; pairs of similar memories | `meaning on [--from DIR]`, `meaning off`, `meaning status`, `memory similar`, `memory keep-apart <id> <id>` |
+| Search by meaning; pairs of similar memories (after 0.1.0) | `meaning on [--from DIR]`, `meaning off`, `meaning status`, `memory similar`, `memory keep-apart <id> <id>` |
 | Export and import | `export --out DIR [--history] [--passphrase-env VAR]`, `import FILE [--trusted]` |
 | Text to paste into another assistant | `bridge export --categories "preference.*,profile.*"` |
 | Import what another assistant remembers | `bridge import FILE --name LABEL` (or `-` for standard input), then `queue refile <id> --category C`, `queue approve <id>`, `bridge accept <import>` |
@@ -444,7 +446,7 @@ Every push and pull request runs these on GitHub Actions ([`.github/workflows/ci
 | `desktop/test/app.test.mjs` (run in `desktop/`) | The desktop app, started for real: the setup screen in a page without Node access, the launch configuration as a working MCP server, the count and the notification when something starts to wait |
 | `test/ui.test.ts` | The interface: the token, the `Host` and origin checks, no CORS and no cookies, the page's content security policy; then every owner task through its API, next to an agent process on the same home |
 
-Every tool result and error in the tests is validated against that tool's own output schema. At protocol commit `e92b91a`, `npm test` runs 666 tests in 153 suites.
+Every tool result and error in the tests is validated against that tool's own output schema. At protocol commit `e92b91a`, `npm test` runs 724 tests in 169 suites.
 
 Layout: `src/node.ts` holds the protocol rules, `src/owner.ts` the owner-only operations, `src/server.ts` the MCP wiring, `src/store.ts` and `src/keystore.ts` storage and keys, `src/identity.ts`, `src/certificate.ts` and `src/backup.ts` the recovery key, the node certificate and backups, `src/restore.ts` the restore plan, `src/app.ts` creating, opening and restoring a node, `src/link/` devices, `src/meaning/` search by meaning, `src/cli.ts` the command line, `src/ui.ts` the interface's server and API. The page itself is `ui/` (plain HTML, CSS and JavaScript modules, no build step).
 

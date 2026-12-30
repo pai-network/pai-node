@@ -175,7 +175,7 @@ A cloud that serves many users keeps one state per user. Every pairing generates
 | 5 | Run-through of classes A, D and E | Done |
 | 6 | Python SDK | Done |
 | 7 | First real product: a maker's gateway pairs as a cloud | Not started. It changes another project and needs that project's go-ahead. |
-| 8 | A public relay | Not started. Decided on 2026-11-24: PAI runs it at `relay.painetwork.net`, on AWS. Not deployed yet. |
+| 8 | A public relay | The relay's code is ready ([RELAY.md](RELAY.md)); nothing is deployed. Decided on 2026-11-24: PAI runs it at `relay.painetwork.net`, on AWS. |
 | 9 | Phone SDKs (Dart first) | Dart, Swift and Kotlin done. Dart and Swift run in the iOS Simulator, Dart and Kotlin in an Android emulator, none yet on a physical phone. |
 | 10 | Device bridge for a second computer | Not started |
 | 11 | C SDK | Waits on H14 |

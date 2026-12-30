@@ -92,8 +92,14 @@ A phone cannot reach a relay on your computer's own address: the SDK connects to
 1. In one terminal, start the relay:
 
    ```bash
+   node dist/relay/cli.js init --data ~/pai-phone-test/relay.db
+   ```
+
+   ```bash
    node dist/relay/cli.js --data ~/pai-phone-test/relay.db --trust-proxy
    ```
+
+   The first command makes the data file, once. A relay started with `--trust-proxy` does not start on a file that `init` or `restore` did not make.
 
 2. In a second one, start the tunnel. It prints an address like `https://some-words.trycloudflare.com`:
 

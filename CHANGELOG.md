@@ -4,6 +4,25 @@ What changed in each release of the PAI home node, for people who run it. The fo
 
 ## [Unreleased]
 
+Not released yet. What `main` holds beyond 0.1.0.
+
+### The node
+
+- Search by meaning, off by default. When you turn it on, the node downloads a small language model once and runs it on your computer; search then also finds memories that say the same thing in other words, and a new page lists memories that look like repeats of each other. `THIRD-PARTY.md` names the model and its licence.
+- The node waits a random part longer before it reconnects to a relay.
+
+### Devices
+
+- A Swift device SDK (`sdk/swift`) for native iOS and Mac apps.
+- A Kotlin device SDK (`sdk/kotlin`) for native Android apps and the JVM.
+- A Flutter example app (`sdk/flutter-example`); the Dart SDK's `FileStorage` can encrypt its file with a key.
+
+### The relay
+
+- The relay is ready to be reached by strangers: limits on what a fetch gives out, on the memory held for slow clients and on the whole store; expiry in short steps; `pai-relay init`, `restore` and `admin`. A relay that others can reach no longer starts without a data file made by `init` or `restore`.
+- A relay data file from 0.1.0 is converted the first time it is opened.
+- `docs/RELAY.md`: what a relay keeps, for how long, its limits, and how to run one.
+
 ## [0.1.0] - 2026-12-30
 
 The first release. It implements [PAI Protocol 0.1](https://github.com/pai-network/pai-protocol).
